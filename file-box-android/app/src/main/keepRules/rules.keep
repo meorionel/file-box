@@ -14,3 +14,6 @@
 -keepattributes Signature,InnerClasses,EnclosingMethod,RuntimeVisibleAnnotations
 -keep @interface com.tinder.scarlet.ws.Receive
 -keep interface moe.meorion.filebox.ServerEventService { *; }
+
+# Preserve package access across Kotlin standard library inheritance chains.
+-keep,allowshrinking class kotlin.**

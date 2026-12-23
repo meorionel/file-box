@@ -10,13 +10,11 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.clickable
+import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.lifecycle.ViewModelProvider
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -45,18 +43,15 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        enableEdgeToEdge(statusBarStyle = androidx.activity.SystemBarStyle.light(0, 0),
+            navigationBarStyle = androidx.activity.SystemBarStyle.light(0, 0))
         setContent {
             FileboxTheme {
                 val serverModel = remember { ViewModelProvider(this)[ServerViewModel::class.java] }
-                var page by rememberSaveable { mutableStateOf(0) }
-                Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
-                    Row {
-                        TextButton(onClick = { page = 0 }) { Text("局域网") }
-                        TextButton(onClick = { page = 1 }) { Text("服务端") }
-                    }
-                    Box(Modifier.weight(1f)) {
-                        if (page == 0) FileBoxScreen(repository, hasNetworkPermission()) { permission.launch(localNetworkPermission) }
-                        else ServerScreen(serverModel)
+                FilePager { page, active, actions ->
+                    if (page == 1) ServerScreen(serverModel, active, actions)
+                    else FileBoxScreen(repository, hasNetworkPermission(), actions) {
+                        permission.launch(localNetworkPermission)
                     }
                 }
             }
@@ -76,7 +71,7 @@ class MainActivity : ComponentActivity() {
 }
 
 @Composable
-private fun FileBoxScreen(repository: FileRepository, initialPermission: Boolean, requestPermission: () -> Unit) {
+private fun FileBoxScreen(repository: FileRepository, initialPermission: Boolean, actions: FeedActions, requestPermission: () -> Unit) {
     val state by repository.state.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -121,7 +116,7 @@ private fun FileBoxScreen(repository: FileRepository, initialPermission: Boolean
     }
 
     pendingDelete?.let { file ->
-        ConfirmDeleteDialog(file.entry.name, "删除本机共享副本，原始文件不受影响。", !busy,
+        ConfirmDeleteDialog(file.entry, Build.MODEL, "删除本机共享副本，原始文件不受影响。", !busy,
             onDismiss = { pendingDelete = null },
             onConfirm = {
                 pendingDelete = null
@@ -130,51 +125,41 @@ private fun FileBoxScreen(repository: FileRepository, initialPermission: Boolean
         )
     }
 
-    Scaffold { padding ->
-        Column(Modifier.fillMaxSize().padding(padding).padding(16.dp)) {
-            Button(enabled = !busy, onClick = { upload.launch(arrayOf("*/*")) }) { Text("上传文件") }
-            Text(if (state.running) "已连接 ${state.peers} 台设备 · 文件列表自动同步" else "局域网共享已暂停")
-            if (!initialPermission && !state.running) {
-                Button(onClick = requestPermission) { Text("允许局域网访问") }
-            }
-            Text("请让两台手机连接同一 Wi-Fi，并保持此页面打开")
-            state.error?.let { Text(it) }
-            message?.let { Text(it) }
-            if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
-            if (state.files.isEmpty()) Text("暂无文件，点击上传后即可共享")
-            LazyColumn(Modifier.weight(1f)) {
-                items(state.files, key = { it.key }) { file ->
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        Column(Modifier.weight(1f).clickable(enabled = !busy) {
-                            perform {
-                                val source = repository.materialize(file)
-                                val uri = FileProvider.getUriForFile(context, "${context.packageName}.files", source, file.entry.name)
-                                val intent = Intent(Intent.ACTION_VIEW).apply {
-                                    setDataAndType(uri, file.entry.mime)
-                                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                                    clipData = android.content.ClipData.newRawUri(file.entry.name, uri)
-                                }
-                                try { context.startActivity(Intent.createChooser(intent, "打开文件"))
-                                } catch (_: ActivityNotFoundException) { error("没有可以打开此文件的应用，请先下载") }
-                            }
-                        }.padding(vertical = 12.dp)) {
-                            Text(file.entry.name)
-                            Text("${android.text.format.Formatter.formatFileSize(context, file.entry.size)} · ${if (file.peer == null) "本机" else "局域网设备"}")
+    val status = if (state.running) "当前局域网 ${state.peers + 1} 台设备" else "局域网共享已暂停"
+    FileFeed(false, "$status · ${state.files.size} 个文件", busy, actions,
+        onUpload = { upload.launch(arrayOf("*/*")) }) {
+        if (!initialPermission && !state.running) {
+            item { Button(onClick = requestPermission) { Text("允许局域网访问") } }
+        }
+        state.error?.let { item { Text(it, color = MaterialTheme.colorScheme.error) } }
+        message?.let { item { Caption(it) } }
+        if (state.files.isEmpty()) {
+            item { EmptyFiles("暂无共享文件", "连接同一 Wi-Fi，轻点右下角的箭头上传文件。共享时请保持应用打开。") }
+        }
+        items(state.files, key = { it.key }) { file ->
+            FileCard(file.entry, if (file.peer == null) Build.MODEL else "局域网设备", busy,
+                preview = {
+                    perform {
+                        val source = repository.materialize(file)
+                        val uri = FileProvider.getUriForFile(context, "${context.packageName}.files", source, file.entry.name)
+                        val intent = Intent(Intent.ACTION_VIEW).apply {
+                            setDataAndType(uri, file.entry.mime)
+                            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                            clipData = android.content.ClipData.newRawUri(file.entry.name, uri)
                         }
-                        TextButton(enabled = !busy && pendingDownload == null, onClick = {
-                            perform {
-                                val source = repository.materialize(file)
-                                pendingDownload = file to source
-                                save.launch(file.entry.name)
-                            }
-                        }) { Text("下载") }
-                        if (file.peer == null) {
-                            TextButton(enabled = !busy, onClick = { pendingDelete = file }) { Text("删除") }
-                        }
+                        try { context.startActivity(Intent.createChooser(intent, "打开文件"))
+                        } catch (_: ActivityNotFoundException) { error("没有可以打开此文件的应用，请先下载") }
                     }
-                    HorizontalDivider()
-                }
-            }
+                },
+                delete = if (file.peer == null) ({ pendingDelete = file }) else null,
+                download = if (pendingDownload != null) null else ({
+                    perform {
+                        val source = repository.materialize(file)
+                        pendingDownload = file to source
+                        save.launch(file.entry.name)
+                    }
+                }),
+            )
         }
     }
 }

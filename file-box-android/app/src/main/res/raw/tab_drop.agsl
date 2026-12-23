@@ -1,0 +1,38 @@
+
+uniform shader src; uniform float4 u_ab; uniform float4 u_rr; uniform float u_pd;
+float3 S(float2 p) { half4 c = src.eval(p * u_pd); return c.rgb + (1.0 - c.a) * float3(0.92,0.94,0.95); }
+float ss(float a, float b, float x) { float t = clamp((x - a) / (b - a), 0.0, 1.0); return t * t * (3.0 - 2.0 * t); }
+float along(float2 p) { float2 ba = u_ab.zw - u_ab.xy; return clamp(dot(p - u_ab.xy, ba) / max(dot(ba, ba), 1e-3), 0.0, 1.0); }
+float field(float2 p) { float t = along(p); return length(p - mix(u_ab.xy, u_ab.zw, t)) - mix(u_rr.x, u_rr.y, t * t * (3.0 - 2.0 * t)); }
+
+// The droplet: tail and head are separate springs, so it necks and recoils like a liquid.
+float3 droplet(float2 pos) {
+  float d = field(pos), lift = u_rr.z;
+  float3 bg = S(pos);
+  float2 e = float2(0.8, 0.0);
+  float2 n = normalize(float2(field(pos + e.xy) - field(pos - e.xy), field(pos + e.yx) - field(pos - e.yx)) + 1e-5);
+  float dp = -d, t = clamp(1.0 - dp / (max(u_rr.x, u_rr.y) * 0.62), 0.0, 1.0);
+  float2 c = mix(u_ab.xy, u_ab.zw, along(pos)), q = c + (pos - c) / (1.0 + 0.26 * lift);
+  float bend = pow(max(t, 1e-4), 2.4) * (5.0 + 25.0 * lift), ca = bend * 0.09;
+  float3 col = float3(S(q + n * (bend + ca)).r, S(q + n * bend).g, S(q + n * (bend - ca)).b);
+  col = col * (0.86 + 0.05 * lift) + 0.025;
+  float f = dot(n, normalize(float2(-0.5, -0.86))), up = clamp(f, 0.0, 1.0), dn = clamp(-f, 0.0, 1.0);
+  float rim = ss(2.1, 0.6, dp) * ss(-0.2, 0.6, dp);
+  col += rim * (0.16 + 0.95 * up * up + 0.65 * dn * dn * dn);
+  // caustic pooled at the lower lip, soft sheen at the crown
+  float a = (dp - 5.0) / 3.2, b = (dp - 6.5) / 3.0;
+  col += float3(1.0, 0.97, 0.90) * exp(-a * a) * dn * dn * dn * 0.40 * lift;
+  col += exp(-b * b) * up * up * up * up * up * 0.40 * lift;
+  col -= 0.07 * lift * exp(-dp / 7.0) * (1.0 - abs(f));
+  return mix(bg, clamp(col, 0.0, 1.0), ss(0.7, -0.5, d));
+}
+half4 main(float2 p) {
+  float2 pos = p / u_pd;
+  half4 bg = src.eval(p);
+  if (field(pos) > 0.7) {
+    float lift = u_rr.z;
+    float shade = (0.08 + 0.26 * lift) * exp(-max(field(pos - float2(0.0, 4.0 + 9.0 * lift)), 0.0) / (4.0 + 8.0 * lift));
+    return half4(bg.rgb * (1.0 - shade), bg.a + (1.0 - bg.a) * shade);
+  }
+  return half4(droplet(pos), 1.0);
+}

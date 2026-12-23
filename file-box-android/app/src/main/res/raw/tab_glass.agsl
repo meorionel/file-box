@@ -1,0 +1,39 @@
+
+uniform shader src; uniform float4 u_bar; uniform float4 u_btn; uniform float u_pd;
+float3 S(float2 p) { half4 c = src.eval(p * u_pd); return c.rgb + (1.0 - c.a) * float3(0.92,0.94,0.95); }
+float ss(float a, float b, float x) { float t = clamp((x - a) / (b - a), 0.0, 1.0); return t * t * (3.0 - 2.0 * t); }
+float sdCap(float2 p, float2 c, float2 h) { float2 q = abs(p - c) - (h - h.y); return length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - h.y; }
+float smin(float a, float b, float k) { float h = clamp(0.5 + 0.5 * (b - a) / k, 0.0, 1.0); return mix(b, a, h) - k * h * (1.0 - h); }
+float field(float2 p) { return smin(sdCap(p, u_bar.xy, u_bar.zw), length(p - u_btn.xy) - u_btn.z, 6.0); }
+
+// The floating bar and its round companion: frosted, refracting at the bevel.
+float3 glass(float2 pos) {
+  float d = field(pos);
+  float3 bg = S(pos);
+  float2 e = float2(0.8, 0.0);
+  float2 n = normalize(float2(field(pos + e.xy) - field(pos - e.xy), field(pos + e.yx) - field(pos - e.yx)) + 1e-5);
+  float dp = -d, t = clamp(1.0 - dp / 20.0, 0.0, 1.0), bend = t * t * t * 30.0;
+  float3 acc = float3(0.0);
+  for (int i = 0; i < 14; i++) {
+    float a = float(i) * 2.39996, r = sqrt((float(i) + 0.5) / 14.0) * mix(5.2, 1.4, t);
+    float2 q = pos - n * bend + float2(cos(a), sin(a)) * r;
+    acc += float3(S(q - n * bend * 0.10).r, S(q).g, S(q + n * bend * 0.10).b);
+  }
+  float3 col = acc / 14.0;
+  col = mix(float3(dot(col, float3(0.3, 0.59, 0.11))), col, 1.28);
+  col = mix(col, float3(1.0), mix(0.20, 0.085, u_btn.w));
+  float rim = ss(2.0, 0.5, dp) * ss(-0.2, 0.6, dp), f = dot(n, normalize(float2(-0.55, -0.84)));
+  col += rim * (0.13 + 0.80 * pow(max(f, 1e-4), 2.2) + 0.50 * pow(max(-f, 1e-4), 3.5));
+  col += 0.10 * exp(-dp / 6.0) * clamp(f + 0.2, 0.0, 1.0);
+  col -= 0.06 * exp(-dp / 9.0) * clamp(-f, 0.0, 1.0);
+  col = length(pos - u_btn.xy) < u_btn.z ? col * 0.16 : mix(col, float3(1.0), 0.53);
+  return mix(bg, clamp(col, 0.0, 1.0), ss(0.7, -0.5, d));
+}
+half4 main(float2 p) {
+  float2 pos = p / u_pd;
+  if (field(pos) > 0.7) {
+    float shadow = 0.15 * exp(-max(field(pos - float2(0.0,9.0)),0.0)/11.0);
+    return half4(0.0,0.0,0.0,shadow);
+  }
+  return half4(glass(pos), 1.0);
+}

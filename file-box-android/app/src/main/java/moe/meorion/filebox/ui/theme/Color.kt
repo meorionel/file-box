@@ -2,10 +2,8 @@ package moe.meorion.filebox.ui.theme
 
 import androidx.compose.ui.graphics.Color
 
-val Purple80 = Color(0xFFD0BCFF)
-val PurpleGrey80 = Color(0xFFCCC2DC)
-val Pink80 = Color(0xFFEFB8C8)
-
-val Purple40 = Color(0xFF6650a4)
-val PurpleGrey40 = Color(0xFF625b71)
-val Pink40 = Color(0xFF7D5260)
+val Ink = Color(0xFF111114)
+val Titanium = Color(0xFF63636A)
+val Air = Color(0xFFF3F4F6)
+val Tile = Color(0xFFF4F4F6)
+val Ember = Color(0xFFD9480F)
