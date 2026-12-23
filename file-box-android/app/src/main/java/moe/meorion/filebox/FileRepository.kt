@@ -87,13 +87,7 @@ internal class FileRepository(private val context: Context) {
             synchronized(this@FileRepository) {
                 check(local.value.size < WireProtocol.MAX_FILES) { "共享文件数量已达上限" }
                 val next = local.value + entry
-                val json = JSONArray().apply {
-                    next.forEach { put(JSONObject().put("id", it.id).put("name", it.name)
-                        .put("size", it.size).put("mime", it.mime)) }
-                }
-                val pendingIndex = File(directory, "index.tmp")
-                pendingIndex.writeText(json.toString())
-                check(pendingIndex.renameTo(index)) { "无法保存文件目录" }
+                persistIndex(next)
                 local.value = next
                 publish(null)
             }
@@ -102,6 +96,35 @@ internal class FileRepository(private val context: Context) {
             target.delete()
             throw e
         } finally { temporary.delete() }
+    }
+
+    private fun persistIndex(files: List<FileEntry>) {
+        val json = JSONArray().apply {
+            files.forEach { put(JSONObject().put("id", it.id).put("name", it.name)
+                .put("size", it.size).put("mime", it.mime)) }
+        }
+        val pending = File(directory, "index.tmp")
+        pending.writeText(json.toString())
+        check(pending.renameTo(index)) { "无法保存文件目录" }
+    }
+
+    suspend fun delete(file: SharedFile) = withContext(Dispatchers.IO) {
+        require(file.peer == null) { "只能删除本机共享的文件" }
+        synchronized(this@FileRepository) {
+            val entry = local.value.find { it.id == file.entry.id } ?: error("文件已不存在")
+            val previous = local.value
+            val next = previous.filterNot { it.id == entry.id }
+            // Commit metadata first so an index-write failure leaves the file intact.
+            persistIndex(next)
+            val stored = File(directory, entry.id)
+            if (stored.exists() && !stored.delete()) {
+                persistIndex(previous)
+                error("无法删除文件")
+            }
+            local.value = next
+            publish(null)
+        }
+        synchronized(notification) { notification.notifyAll() }
     }
 
     suspend fun materialize(file: SharedFile): File = withContext(Dispatchers.IO) {

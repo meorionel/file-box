@@ -95,6 +95,11 @@ internal class ServerClient(private val endpoint: ServerEndpoint) {
         } finally { connection.disconnect() }
     }
 
+    fun delete(file: ServerFile) {
+        val connection = connection("/api/files/${encode(file.entry.id)}", "DELETE")
+        try { checked(connection) } finally { connection.disconnect() }
+    }
+
     fun download(file: ServerFile, target: File) {
         val connection = connection("/api/files/${encode(file.entry.id)}")
         try {

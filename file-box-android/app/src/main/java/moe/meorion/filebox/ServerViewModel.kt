@@ -153,6 +153,15 @@ internal class ServerViewModel(application: Application) : AndroidViewModel(appl
         mutableState.value = mutableState.value.copy(files = catalog.files)
     }
 
+    fun delete(file: ServerFile) = operation {
+        val current = requireNotNull(client) { "请先连接服务端" }
+        withContext(Dispatchers.IO) { current.delete(file) }
+        mutableState.value = mutableState.value.copy(
+            files = mutableState.value.files.filterNot { it.entry.id == file.entry.id },
+            message = "已从服务端删除",
+        )
+    }
+
     private suspend fun download(file: ServerFile): File = withContext(Dispatchers.IO) {
         val folder = File(getApplication<Application>().cacheDir, "previews").apply { mkdirs() }
         val temporary = File.createTempFile("server-", ".download", folder)

@@ -7,6 +7,16 @@ const PREFIX = 'files/'
 const MAX_UPLOAD_BYTES = 100_000_000
 const fileId = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/
 
+async function notifyFilesChanged(exports: Cloudflare.Exports) {
+  // R2 has already committed. Do not report a successful mutation as failed
+  // just because notification delivery failed; reconnect always resyncs.
+  try {
+    await exports.FileEvents.getByName('shared-files').notifyChanged()
+  } catch {
+    console.error('Filebox realtime notification failed; clients resync on reconnect')
+  }
+}
+
 function metadata(object: R2Object) {
   return {
     id: object.key.slice(PREFIX.length),
@@ -68,14 +78,17 @@ app.post('/api/files', async (c) => {
   })
   if (!object) throw new Error('R2 did not store the upload')
   const file = metadata(object)
-  // The R2 write is already committed. A notification failure must not turn
-  // that successful upload into an error that encourages duplicate uploads.
-  try {
-    await c.executionCtx.exports.FileEvents.getByName('shared-files').notifyChanged()
-  } catch {
-    console.error('Filebox realtime notification failed; clients resync on reconnect')
-  }
+  await notifyFilesChanged(c.executionCtx.exports)
   return c.json(file, 201, { Location: `/api/files/${file.id}` })
+})
+
+// Deletion is idempotent: two devices may delete the same file concurrently.
+app.delete('/api/files/:id', async (c) => {
+  const id = c.req.param('id')
+  if (!fileId.test(id)) return c.json({ error: '文件不存在' }, 404)
+  await c.env.FILES.delete(PREFIX + id)
+  await notifyFilesChanged(c.executionCtx.exports)
+  return c.body(null, 204)
 })
 
 app.get('/api/files/:id', async (c) => {

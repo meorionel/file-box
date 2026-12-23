@@ -17,7 +17,7 @@ bun run test
 
 `typecheck` 根据配置生成 `.cloudflare/types` 和全局 `Env` 类型。`.dev.vars` 已忽略提交；示例令牌仅用于本地开发。
 
-`bun run test` 运行 7 项上传参数校验，以及通过 Hono CLI / Vite / 本地真实 R2 模拟绑定执行的 121 项接口断言，覆盖鉴权、中文文件名、同名文件、空文件、下载、404、分页、双客户端广播及重连补同步。测试会在本地 R2 留下测试对象，不访问线上 bucket。测试脚本会检查响应断言的失败数，失败时退出非零。
+`bun run test` 运行 7 项上传参数校验，以及通过 Hono CLI / Vite / 本地真实 R2 模拟绑定执行的 131 项接口断言，覆盖鉴权、中文文件名、同名文件、空文件、下载、404、分页、双客户端上传/删除广播及重连补同步。测试会在本地 R2 留下测试对象，不访问线上 bucket。测试脚本会检查响应断言的失败数，失败时退出非零。
 
 手动开发可以运行 `bun run dev`。本地默认数据放在 `.cloudflare/state`；停止进程后仍会保留。没有 Cloudflare 账号也可以验证本地读写。
 
@@ -52,7 +52,7 @@ bunx cf workers secrets update API_TOKEN --worker file-box-server --text:file /a
 
 `API_TOKEN` 没有设置时，文件接口返回 503；没有正确令牌时禁止列出、上传和下载。不要公开 R2 bucket，否则直接访问 bucket 的地址会绕过 Worker 的访问控制。手机只需要应用访问令牌，不需要 Cloudflare API Token 或 R2 S3 密钥。
 
-所有持有同一访问令牌的客户端共享同一个文件空间，本版没有用户账户、配额或文件删除功能。
+所有持有同一访问令牌的客户端共享同一个文件空间，本版没有用户账户或配额；持有访问令牌的客户端可删除该空间内的文件。
 
 ## API
 
@@ -64,6 +64,7 @@ bunx cf workers secrets update API_TOKEN --worker file-box-server --text:file /a
 | GET (WebSocket) | `/api/events` | 经过同一 Bearer 鉴权后订阅变更通知 |
 | GET | `/api/files?cursor=…` | 每页最多 100 个文件；返回 `files`、`cursor`、`maxUploadBytes` |
 | POST | `/api/files?name=…` | 原始二进制请求体上传，要求准确的 `Content-Length` 和文件 `Content-Type` |
+| DELETE | `/api/files/:id` | 删除对应 R2 对象并广播列表变更，成功返回 204，重复删除同样返回 204 |
 | GET | `/api/files/:id` | 流式下载；返回类型、大小、ETag 及 UTF-8 文件名 |
 
 文件记录示例：
@@ -80,7 +81,7 @@ bunx cf workers secrets update API_TOKEN --worker file-box-server --text:file /a
 
 单次上传上限为 100,000,000 字节。使用 UUID 对象键，同名上传会得到不同记录。原始请求体直接流入 R2，避免将整个文件读入 Worker 内存。下载只通过经过鉴权的 Worker 进行，不提供公开 R2 URL。
 
-Android 自动读取所有分页。页面在前台时保持 WebSocket 连接；每次建立或重建连接，服务端发送 `{"type":"sync"}`，客户端补拉完整列表。R2 上传成功后，通过同一个 Durable Object 向所有订阅者广播 `{"type":"files.changed"}`，触发列表更新，不再每 5 秒查询。也可手动刷新。上传文件先暂存到应用缓存以获取准确长度，上传完成或失败后清理暂存文件。超大文件分片上传尚未实现。
+Android 自动读取所有分页。页面在前台时保持 WebSocket 连接；每次建立或重建连接，服务端发送 `{"type":"sync"}`，客户端补拉完整列表。R2 上传或删除成功后，通过同一个 Durable Object 向所有订阅者广播 `{"type":"files.changed"}`，触发列表更新，不再每 5 秒查询。也可手动刷新。上传文件先暂存到应用缓存以获取准确长度，上传完成或失败后清理暂存文件。超大文件分片上传尚未实现。
 
 ## Android 本地调试
 
@@ -100,8 +101,10 @@ adb -s <serial> reverse tcp:8787 tcp:8787
 
 - PartyServer 负责服务端连接、广播和 Durable Object 休眠；`FileEvents` 在所有 Worker 实例之间提供单一广播位置。
 - Scarlet 负责 Android WebSocket 生命周期、失败重试与指数退避；OkHttp 负责网络和 WebSocket ping/pong。
-- 文件上传、下载和事件触发后的列表读取仍走 HTTP。上传完成才广播；通知失败不把已经写入 R2 的文件误报为上传失败。
+- 文件上传、下载、删除和事件触发后的列表读取仍走 HTTP。R2 操作完成后才广播；通知失败不把已经完成的上传或删除误报为失败。
 - 更新事件采用合并队列并与上传等操作串行执行，避免忙碌时丢失列表更新。断线期间的变化在重连后补拉。
 - 切出服务端页面或应用进入后台时关闭连接，再次进入时重新连接并同步。
 - 本方案按“只部署 Worker”选择使用标准 WebSocket，并非 Socket.IO，不提供 HTTP 长轮询降级。网络不支持 WebSocket 时会自动重试，可使用手动刷新。
 - `tests/realtime.worker.ts` 仅由测试脚本的 `FILEBOX_REALTIME_TEST=1` 选择，使用本地真实 R2 与 Durable Object 验证两个连接的广播和重连。正常生产构建不包含测试路由。
+
+Android 文件列表提供「删除」按钮和文件名确认弹窗。服务端删除会永久移除 R2 对象，其他在线设备自动更新列表；已下载到手机的独立副本不会被远程移除。

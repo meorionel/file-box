@@ -29,6 +29,7 @@ internal fun ServerScreen(model: ServerViewModel) {
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     var address by rememberSaveable { mutableStateOf(model.savedUrl) }
     var token by remember { mutableStateOf(model.savedToken) }
+    var pendingDelete by remember { mutableStateOf<ServerFile?>(null) }
     var showSettings by rememberSaveable { mutableStateOf(model.savedUrl.isBlank()) }
     val upload = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) model.upload(uri)
@@ -43,6 +44,13 @@ internal fun ServerScreen(model: ServerViewModel) {
             model.setRealtimeActive(true)
             try { awaitCancellation() } finally { model.setRealtimeActive(false) }
         }
+    }
+
+    pendingDelete?.let { file ->
+        ConfirmDeleteDialog(file.entry.name, "将从服务端 R2 永久删除，所有在线设备的列表都会更新。", !state.busy,
+            onDismiss = { pendingDelete = null },
+            onConfirm = { pendingDelete = null; model.delete(file) },
+        )
     }
 
     Column(Modifier.fillMaxSize().padding(16.dp)) {
@@ -88,6 +96,7 @@ internal fun ServerScreen(model: ServerViewModel) {
                     TextButton(enabled = !state.busy, onClick = { model.prepareSave(file) { save.launch(it) } }) {
                         Text("下载")
                     }
+                    TextButton(enabled = !state.busy, onClick = { pendingDelete = file }) { Text("删除") }
                 }
                 HorizontalDivider()
             }

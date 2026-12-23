@@ -40,6 +40,16 @@ const steps = [
   { path: '/api/files/not-a-file-id', expect: { status: 404 } },
   { path: '/api/files/00000000-0000-4000-8000-000000000000', expect: { status: 404 } },
   { path: '/not-found', expect: { status: 404 } },
+  { method: 'DELETE', path: '/api/files/{{first}}', headers: { Authorization: '' }, expect: { status: 401 } },
+  { method: 'DELETE', path: '/api/files/{{first}}', headers: { Authorization: 'Bearer incorrect-token' }, expect: { status: 401 } },
+  { path: '/api/files/{{first}}', expect: { status: 200, body: content } },
+  { method: 'DELETE', path: '/api/files/not-a-file-id', expect: { status: 404 } },
+  { method: 'DELETE', path: '/api/files/{{first}}', expect: { status: 204 } },
+  { path: '/api/files/{{first}}', expect: { status: 404 } },
+  { path: '/api/files/{{second}}', expect: { status: 200, body: 'second file' } },
+  { method: 'DELETE', path: '/api/files/{{first}}', expect: { status: 204 } },
+  { method: 'DELETE', path: '/api/files/{{second}}', expect: { status: 204 } },
+  { method: 'DELETE', path: '/api/files/{{empty}}', expect: { status: 204 } },
   // Seed enough objects to require an R2 cursor even on a fresh local bucket.
   ...Array.from({ length: 101 }, (_, i) => ({
     method: 'POST', path: `/api/files?name=pagination-${i}.txt`, body: 'p',
@@ -47,7 +57,7 @@ const steps = [
   })),
   { path: '/api/files', expect: { status: 200 }, save: { cursor: '.cursor' } },
   { path: '/api/files?cursor={{cursor}}', expect: { status: 200 } },
-  { method: 'POST', path: '/__test/realtime', expect: { status: 200, body: { authenticated: true, broadcastToBoth: true, reconnectResync: true, httpTransfer: true } } },
+  { method: 'POST', path: '/__test/realtime', expect: { status: 200, body: { authenticated: true, broadcastToBoth: true, reconnectResync: true, httpTransfer: true, deletionBroadcast: true, deletionPersisted: true } } },
 ]
 const directory = mkdtempSync(join(tmpdir(), 'filebox-api-'))
 try {

@@ -46,10 +46,18 @@ testApp.post('/__test/realtime', async (c) => {
     const file = await uploaded.json() as { id: string }
     for (const notification of await notifications) check(JSON.parse(notification).type === 'files.changed', 'File change was not broadcast')
     a.close(1000, 'Reconnect test')
-    await connect()
+    const reconnected = await connect()
     const downloaded = await call(`/api/files/${file.id}`, { headers })
     check(await downloaded.text() === 'x', 'HTTP download changed content')
-    return c.json({ authenticated: true, broadcastToBoth: true, reconnectResync: true, httpTransfer: true })
+    const deletions = Promise.all([message(b), message(reconnected)])
+    void deletions.catch(() => {})
+    check((await call(`/api/files/${file.id}`, { method: 'DELETE', headers })).status === 204, 'HTTP delete failed')
+    for (const notification of await deletions) check(JSON.parse(notification).type === 'files.changed', 'Deletion was not broadcast')
+    check((await call(`/api/files/${file.id}`, { headers })).status === 404, 'Deleted file can still be downloaded')
+    check(await c.env.FILES.head(`files/${file.id}`) === null, 'Deleted file still exists in R2')
+    const listed = await c.env.FILES.list({ prefix: `files/${file.id}` })
+    check(listed.objects.length === 0, 'Deleted file still appears in the R2 catalog')
+    return c.json({ authenticated: true, broadcastToBoth: true, reconnectResync: true, httpTransfer: true, deletionBroadcast: true, deletionPersisted: true })
   } finally {
     for (const socket of sockets) { try { socket.close(1000, 'Test completed') } catch { /* Already closed. */ } }
   }

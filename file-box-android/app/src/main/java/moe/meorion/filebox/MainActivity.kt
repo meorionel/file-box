@@ -82,6 +82,7 @@ private fun FileBoxScreen(repository: FileRepository, initialPermission: Boolean
     val scope = rememberCoroutineScope()
     var busy by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf<String?>(null) }
+    var pendingDelete by remember { mutableStateOf<SharedFile?>(null) }
     var pendingDownload by remember { mutableStateOf<Pair<SharedFile, File>?>(null) }
 
     fun perform(success: String? = null, action: suspend () -> Unit) {
@@ -117,6 +118,16 @@ private fun FileBoxScreen(repository: FileRepository, initialPermission: Boolean
                 throw e
             } finally { if (selected.first.peer != null) source.delete() }
         }
+    }
+
+    pendingDelete?.let { file ->
+        ConfirmDeleteDialog(file.entry.name, "删除本机共享副本，原始文件不受影响。", !busy,
+            onDismiss = { pendingDelete = null },
+            onConfirm = {
+                pendingDelete = null
+                perform("已删除共享文件") { repository.delete(file) }
+            },
+        )
     }
 
     Scaffold { padding ->
@@ -157,6 +168,9 @@ private fun FileBoxScreen(repository: FileRepository, initialPermission: Boolean
                                 save.launch(file.entry.name)
                             }
                         }) { Text("下载") }
+                        if (file.peer == null) {
+                            TextButton(enabled = !busy, onClick = { pendingDelete = file }) { Text("删除") }
+                        }
                     }
                     HorizontalDivider()
                 }

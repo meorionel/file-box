@@ -109,6 +109,25 @@ class ServerClientInstrumentedTest {
         } finally { target.delete() }
     }
 
+    @Test fun deleteUsesAuthenticatedHttpAndAcceptsEmpty204() {
+        server(handler = { _, socket ->
+            val (path, headers, body) = request(socket)
+            assertTrue(path.startsWith("DELETE /api/files/$id "))
+            assertEquals("Bearer test-token", headers["authorization"])
+            assertTrue(body.isEmpty())
+            respond(socket, "", "204 No Content")
+        }) { it.delete(ServerFile(FileEntry(id, "测试.txt", 3, "text/plain"), "")) }
+    }
+
+    @Test fun deleteFailureIsReported() {
+        server(handler = { _, socket -> request(socket); respond(socket, "", "403 Forbidden") }) {
+            try {
+                it.delete(ServerFile(FileEntry(id, "测试.txt", 3, "text/plain"), ""))
+                fail("Denied deletion must fail")
+            } catch (e: IllegalStateException) { assertTrue(e.message.orEmpty().contains("权限")) }
+        }
+    }
+
     @Test fun redirectsAreRejected() {
         server(handler = { _, socket -> request(socket); respond(socket, "", "302 Found") }) {
             try { it.list(); fail("Redirect must be rejected")
