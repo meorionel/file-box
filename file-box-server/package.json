@@ -1,0 +1,28 @@
+{
+  "name": "file-box-server",
+  "type": "module",
+  "scripts": {
+    "dev": "node scripts/dev.mjs",
+    "build": "cf build",
+    "deploy": "cf deploy",
+    "typecheck": "cf workers types && tsc",
+    "test:api": "node scripts/test-api.mjs",
+    "test": "bun test tests && bun run test:api"
+  },
+  "dependencies": {
+    "hono": "^5.0.0",
+    "partyserver": "^0.5.10"
+  },
+  "devDependencies": {
+    "@cloudflare/vite-plugin": "^2.0.0-rc.10",
+    "@hono/cli": "^1.0.0",
+    "@types/node": "24",
+    "cf": "^1.0.0-rc.9",
+    "typescript": "^7.0.2",
+    "vite": "^8.3.0"
+  },
+  "trustedDependencies": [
+    "esbuild",
+    "workerd"
+  ]
+}

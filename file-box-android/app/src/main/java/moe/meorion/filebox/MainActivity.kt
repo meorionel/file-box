@@ -16,6 +16,8 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.lifecycle.ViewModelProvider
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
@@ -45,7 +47,18 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         setContent {
             FileboxTheme {
-                FileBoxScreen(repository, hasNetworkPermission()) { permission.launch(localNetworkPermission) }
+                val serverModel = remember { ViewModelProvider(this)[ServerViewModel::class.java] }
+                var page by rememberSaveable { mutableStateOf(0) }
+                Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
+                    Row {
+                        TextButton(onClick = { page = 0 }) { Text("局域网") }
+                        TextButton(onClick = { page = 1 }) { Text("服务端") }
+                    }
+                    Box(Modifier.weight(1f)) {
+                        if (page == 0) FileBoxScreen(repository, hasNetworkPermission()) { permission.launch(localNetworkPermission) }
+                        else ServerScreen(serverModel)
+                    }
+                }
             }
         }
         if (savedInstanceState == null && !hasNetworkPermission()) permission.launch(localNetworkPermission)

@@ -10,3 +10,7 @@
 #-keepclassmembers class fqcn.of.javascript.interface.for.webview {
 #   public *;
 #}
+# Scarlet creates this service via reflection and reads its generic return type.
+-keepattributes Signature,InnerClasses,EnclosingMethod,RuntimeVisibleAnnotations
+-keep @interface com.tinder.scarlet.ws.Receive
+-keep interface moe.meorion.filebox.ServerEventService { *; }

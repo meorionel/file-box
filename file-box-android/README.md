@@ -28,3 +28,17 @@
 APK：`app/build/outputs/apk/debug/app-debug.apk`。
 
 双机验收：A 上传不同类型和同名文件 → B 不刷新显示 → B 点击用第三方应用打开、下载后核对内容 → 关闭 A 后 B 移除 A 的目录 → 重开 A 后自动恢复 → 双向重复。还应检查拒绝局域网权限、无可用预览应用、传输中断及切换 Wi-Fi。
+
+## 服务端 / R2 模式
+
+顶部切换到「服务端」，填写服务端根地址和访问令牌，点击「连接并保存」。支持上传文件到 R2、显示服务端文件、点击调用第三方应用预览、下载并选择保存位置。页面在前台时使用 WebSocket 接收变更通知，支持手动刷新；单文件最大 100 MB。
+
+服务端代码及部署步骤见 [file-box-server](../file-box-server/README.md)。局域网文件与服务端文件分别显示，局域网上传不会自动发送到云端。服务端文件不依赖上传手机继续在线。
+
+地址和令牌保存在应用私有配置中，令牌不进入备份或设备迁移。正式版仅允许 HTTPS；Debug 版允许 HTTP 地址，包括局域网 IP 和主机名，用于本地联调。客户端不跟随 HTTP 重定向，以免把令牌发到另一个地址。
+
+新增的 `ServerClientInstrumentedTest` 使用 Android 的真实 HTTP 栈，验证鉴权请求头、分页、固定长度二进制上传、中文文件名、截断下载和重定向处理。可使用 AndroidJUnitRunner 通过 ADB 运行。
+
+本地联调时，让电脑上的服务监听 `0.0.0.0`，手机连接同一 Wi-Fi 后，在 Debug 版填写 `http://电脑局域网IP:端口`。也可以使用 ADB reverse 连接 `http://127.0.0.1:8787`。
+
+服务端实时同步使用 PartyServer（Worker + Durable Object）和 Scarlet（Android）。Android 不再定时查询列表，收到变更通知后读取列表；断线自动重连并补同步。文件上传、下载继续走 HTTP；此 Worker 方案不包含 Socket.IO 的 HTTP 长轮询降级。

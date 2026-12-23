@@ -1,0 +1,2 @@
+# Copy to .dev.vars for local development; choose a long private token in production.
+API_TOKEN=replace-with-your-private-access-token
