@@ -1,6 +1,6 @@
 "use client";
 
-import type { ReactNode } from "react";
+import { useCallback, useState, type ReactNode } from "react";
 import { usePathname } from "next/navigation";
 import Image from "next/image";
 import appIcon from "../icon.png";
@@ -8,11 +8,14 @@ import { Icon } from "@iconify/react";
 import downloadIcon from "@iconify-icons/tabler/download";
 import settingsIcon from "@iconify-icons/tabler/settings";
 import trashIcon from "@iconify-icons/tabler/trash";
+import codeIcon from "@iconify-icons/tabler/code";
 import { Button, LinkButton } from "@cloudflare/kumo/components/button";
 import WorkspaceNavigation from "./workspace-navigation";
 import { FileTypeIcon, fileKey, fileUrl, formatSize, useLanWorkspace } from "./lan-workspace";
 import { RemoteConnection, useRemoteWorkspace } from "./remote-workspace";
 import { WorkspacePreviewContext } from "./workspace-preview";
+import WorkspaceUpload from "./workspace-upload";
+import { WorkspaceEditorContext, type EditorDraft } from "./workspace-editor";
 
 export default function WorkspaceShell({ children }: { children: ReactNode }) {
   const pathname = usePathname();
@@ -23,9 +26,44 @@ export default function WorkspaceShell({ children }: { children: ReactNode }) {
   const active = isLan ? lan : remote;
   const selected = active.selected;
   const files = active.files;
-  const canDelete = !!selected && (isLan ? selected.peer === null && !lan.deleting : !!remote.state?.connected && !remote.busy);
-  const canDownload = !!selected && (isLan || !!remote.state?.connected);
+  const [editingPath, setEditingPath] = useState<string | null>(null);
+  const editing = editingPath === pathname;
+  function setEditing(value: boolean) { setEditingPath(value ? pathname : null); }
+  const [editorUploading, setEditorUploading] = useState(false);
+  const [drafts, setDrafts] = useState<Record<string, EditorDraft>>({});
+  const draftKey = `${pathname}:new`;
+  const draft = drafts[draftKey];
+  const updateDraft = useCallback((next: EditorDraft) => {
+    setDrafts((current) => ({ ...current, [draftKey]: next }));
+  }, [draftKey]);
+  const uploadDisabled = isLan ? !lan.node : !remote.state?.connected || remote.busy;
+  const maxBytes = isRemote ? remote.state?.maxUploadBytes ?? 100_000_000 : 100_000_000;
+  const canDelete = !editing && !!selected && (isLan ? selected.peer === null && !lan.deleting : !!remote.state?.connected && !remote.busy);
+  const canDownload = !editing && !!selected && (isLan || !!remote.state?.connected);
   const devices = lan.node ? 1 + lan.node.peers.filter((peer) => peer.online).length : 0;
+
+  function editorFile() {
+    if (!draft) throw new Error("编辑器尚未准备好");
+    const name = draft.name.trim();
+    if (!name || /[\\/\u0000-\u001f\u007f]/.test(name)) throw new Error("请输入有效的文件名，不能包含路径或控制字符。");
+    const mime: Record<string, string> = { json: "application/json", html: "text/html", css: "text/css", csv: "text/csv", md: "text/markdown", xml: "application/xml", js: "text/javascript" };
+    return new File([draft.content], name, { type: `${mime[name.split(".").pop()?.toLowerCase() ?? ""] ?? "text/plain"};charset=utf-8` });
+  }
+
+  function toggleEditor() {
+    if (!editing && !draft) updateDraft({ name: "未命名.txt", content: "" });
+    setEditing(!editing);
+  }
+
+  async function editorUploaded() {
+    setDrafts((current) => {
+      const next = { ...current };
+      delete next[draftKey];
+      return next;
+    });
+    setEditing(false);
+    await active.refresh();
+  }
 
   return (
     <div className="workspace-shell">
@@ -41,7 +79,7 @@ export default function WorkspaceShell({ children }: { children: ReactNode }) {
         <div className="workspace-header-spacer">
           {(isLan || isRemote) && <>
             <div className="preview-file-info">
-              {selected ? <><FileTypeIcon file={selected} /><span className="preview-file-name" title={selected.name}>{selected.name}</span><span className="preview-file-meta">{formatSize(selected.size)} · {selected.source}</span></> : <span className="workspace-summary">文件预览</span>}
+              {editing ? <><Icon icon={codeIcon} width={20} height={20} aria-hidden="true" /><input className="editor-file-name" aria-label="编辑文件名" value={draft?.name ?? ""} placeholder="未命名.txt" disabled={!draft || editorUploading} onChange={(event) => draft && updateDraft({ ...draft, name: event.target.value })} /><span className="preview-file-meta">{draft ? formatSize(new Blob([draft.content]).size) : "读取中…"} · 草稿</span></> : selected ? <><FileTypeIcon file={selected} /><span className="preview-file-name" title={selected.name}>{selected.name}</span><span className="preview-file-meta">{formatSize(selected.size)} · {selected.source}</span></> : <span className="workspace-summary">文件预览</span>}
             </div>
             <div className="preview-actions">
               <Button variant="ghost" shape="square" aria-label={isLan ? "删除共享文件" : "删除远程文件"} title={isLan && selected?.peer ? "只能删除本机共享文件" : "删除文件"} disabled={!canDelete} onClick={() => void active.remove()}>
@@ -67,7 +105,7 @@ export default function WorkspaceShell({ children }: { children: ReactNode }) {
           {isRemote && remote.state?.message && <p className="file-list-empty" role="status">{remote.state.message}</p>}
           {isRemote && remote.state?.connected && <p className="remote-sync-state" role="status" title={remote.state.url}>{remote.state.realtimeConnected ? "实时同步中" : "已连接，正在恢复实时同步…"}</p>}
           {active.loading ? <p className="file-list-empty" role="status">正在读取文件…</p> : files.length === 0 ? <p className="file-list-empty">{isRemote && !remote.state?.connected ? "连接服务端后查看远程文件" : "暂无共享文件"}</p> : <ul className="file-list" aria-label={isLan ? "局域网文件" : "远程文件"}>
-            {files.map((file) => <li key={fileKey(file)}><button type="button" className="file-list-item" aria-pressed={selected !== null && fileKey(selected) === fileKey(file)} onClick={() => active.setSelectedKey(fileKey(file))}>
+            {files.map((file) => <li key={fileKey(file)}><button type="button" className="file-list-item" aria-pressed={selected !== null && fileKey(selected) === fileKey(file)} onClick={() => { active.setSelectedKey(fileKey(file)); setEditing(false); }}>
               <span className="file-list-icon"><FileTypeIcon file={file} /></span>
               <span className="file-list-details"><span className="file-list-name" title={file.name}>{file.name}</span><span className="file-list-meta"><span>{formatSize(file.size)}</span><span className="file-list-source" title={file.source}>{file.source}</span></span></span>
             </button></li>)}
@@ -77,11 +115,20 @@ export default function WorkspaceShell({ children }: { children: ReactNode }) {
 
       <main className="workspace-main" aria-label="工作区">
         <WorkspacePreviewContext.Provider value={selected}>
-          {children}
+          <WorkspaceEditorContext.Provider value={{ editing, draftKey, draft, uploading: editorUploading, update: updateDraft }}>
+            {children}
+          </WorkspaceEditorContext.Provider>
         </WorkspacePreviewContext.Provider>
       </main>
 
-      <aside className="workspace-utilities" aria-label="工具栏" />
+      <aside className="workspace-utilities" aria-label="工具栏">
+        {(isLan || isRemote) && <>
+          <WorkspaceUpload key={pathname} remote={isRemote} disabled={uploadDisabled} maxBytes={maxBytes} onUploaded={active.refresh} />
+          <div className="utilities-divider" role="separator" />
+          <Button variant="ghost" shape="square" aria-label="编辑器" title={editing ? "返回文件预览" : "新建文本文件"} aria-pressed={editing} disabled={editorUploading} onClick={toggleEditor}><Icon icon={codeIcon} width={20} height={20} aria-hidden="true" /></Button>
+          <WorkspaceUpload key={`editor:${pathname}`} remote={isRemote} disabled={uploadDisabled || !editing || !draft} maxBytes={maxBytes} onUploaded={editorUploaded} getFile={editorFile} label="上传编辑内容" onUploadingChange={setEditorUploading} />
+        </>}
+      </aside>
     </div>
   );
 }

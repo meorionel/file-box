@@ -127,7 +127,10 @@ private fun FileBoxScreen(repository: FileRepository, initialPermission: Boolean
 
     val status = if (state.running) "当前局域网 ${state.peers + 1} 台设备" else "局域网共享已暂停"
     FileFeed(false, "$status · ${state.files.size} 个文件", busy, actions,
-        onUpload = { upload.launch(arrayOf("*/*")) }) {
+        onUpload = { upload.launch(arrayOf("*/*")) },
+        onUploadText = { name, content ->
+            perform("已上传并共享") { withTextUpload(context, name, content) { repository.upload(it) } }
+        }) {
         if (!initialPermission && !state.running) {
             item { Button(onClick = requestPermission) { Text("允许局域网访问") } }
         }

@@ -43,6 +43,7 @@ private fun Modifier.glass() = shadow(10.dp, CircleShape, spotColor = Ink.copy(a
 internal class FeedActions {
     var busy by mutableStateOf(false)
     var upload: () -> Unit = {}
+    var uploadText: (String, String) -> Unit = { _, _ -> }
 }
 
 private val labels = listOf("局域网", "远程")
@@ -56,6 +57,7 @@ internal fun FilePager(initialPage: Int = 0, pageContent: @Composable (Int, Bool
     val backdrop = rememberGraphicsLayer()
     val scope = rememberCoroutineScope()
     var tabNavigation by remember { mutableStateOf(false) }
+    var showUpload by remember { mutableStateOf(false) }
     Box(Modifier.fillMaxSize().air().safeDrawingPadding()) {
         HorizontalPager(
             state = pager,
@@ -77,11 +79,16 @@ internal fun FilePager(initialPage: Int = 0, pageContent: @Composable (Int, Bool
                     finally { tabNavigation = false }
                 }
             },
-            onUpload = { current.upload() },
+            onUpload = { showUpload = true },
             modifier = Modifier.align(Alignment.BottomCenter),
             pager = pager,
             tabNavigation = { tabNavigation },
         )
+    }
+    if (showUpload) {
+        UploadSheet(onDismiss = { showUpload = false },
+            onFile = { showUpload = false; current.upload() },
+            onText = { name, content -> showUpload = false; current.uploadText(name, content) })
     }
 }
 
@@ -89,11 +96,13 @@ internal fun FilePager(initialPage: Int = 0, pageContent: @Composable (Int, Bool
 internal fun FileFeed(
     remote: Boolean, caption: String, busy: Boolean, actions: FeedActions,
     onUpload: () -> Unit, onSettings: (() -> Unit)? = null,
+    onUploadText: (String, String) -> Unit = { _, _ -> },
     content: LazyListScope.() -> Unit,
 ) {
     SideEffect {
         actions.busy = busy
         actions.upload = onUpload
+        actions.uploadText = onUploadText
     }
     LazyColumn(
         Modifier.fillMaxSize(),

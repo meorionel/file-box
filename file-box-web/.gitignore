@@ -42,3 +42,6 @@ next-env.d.ts
 
 # Local shared files
 /.data/
+
+# Monaco assets are copied from the installed package before dev/build.
+/public/monaco/

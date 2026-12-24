@@ -118,7 +118,13 @@ internal class ServerViewModel(application: Application) : AndroidViewModel(appl
         mutableState.value = mutableState.value.copy(files = catalog.files, maxUploadBytes = catalog.maxUploadBytes)
     }
 
-    fun upload(uri: Uri) = operation {
+    fun upload(uri: Uri) = operation { uploadFile(uri) }
+
+    fun uploadText(name: String, content: String) = operation {
+        withTextUpload(getApplication(), name, content) { uploadFile(it) }
+    }
+
+    private suspend fun uploadFile(uri: Uri) {
         val currentClient = requireNotNull(client) { "请先连接服务端" }
         val limit = mutableState.value.maxUploadBytes
         withContext(Dispatchers.IO) {

@@ -7,6 +7,7 @@ import photoIcon from "@iconify-icons/tabler/photo";
 import filePdfIcon from "@iconify-icons/tabler/file-type-pdf";
 import fileTextIcon from "@iconify-icons/tabler/file-text";
 import type { PeerState, SharedFile } from "@/lib/types";
+import MonacoText from "./monaco-text";
 
 export type WorkspaceFile = SharedFile & { downloadUrl?: string };
 
@@ -25,10 +26,10 @@ export function formatSize(bytes: number) {
   return `${(bytes / 1_000_000_000).toFixed(1)} GB`;
 }
 
-function previewKind(file: SharedFile) {
+export function previewKind(file: SharedFile) {
   if (/^image\/(png|jpeg|gif|webp|avif|bmp|svg\+xml)$/i.test(file.mime) || /\.(png|jpe?g|gif|webp|avif|bmp|svg)$/i.test(file.name)) return "image";
   if (file.mime === "application/pdf" || /\.pdf$/i.test(file.name)) return "pdf";
-  if (file.mime.startsWith("text/") || /\.(txt|md|csv|json|log|xml|ya?ml|toml|ini|js|jsx|ts|tsx|css|html|py|java|sh|sql)$/i.test(file.name)) return "text";
+  if (file.mime.startsWith("text/") || ["application/json", "application/xml"].includes(file.mime.split(";")[0]) || /\.(txt|md|csv|json|log|xml|ya?ml|toml|ini|js|jsx|ts|tsx|css|html|py|java|sh|sql|kt|go|rs|c|h|cpp)$/i.test(file.name)) return "text";
   return "other";
 }
 
@@ -111,7 +112,13 @@ export function useLanWorkspace(enabled: boolean) {
     }
   }
 
-  return { node, files, selected, setSelectedKey, error, loading, connected, deleting, remove };
+  async function refresh() {
+    const response = await fetch("/api/files", { cache: "no-store" });
+    if (!response.ok) throw new Error("无法刷新文件列表");
+    apply(await response.json());
+  }
+
+  return { node, files, selected, setSelectedKey, error, loading, connected, deleting, remove, refresh };
 }
 
 type Preview = { status: "loading" } | { status: "ready"; text?: string; url?: string } | { status: "error"; message: string };
@@ -174,7 +181,7 @@ function SelectedFilePreview({ file }: { file: WorkspaceFile }) {
   if (file.size > limit) return <PreviewMessage message={`文件超过 ${formatSize(limit)} 的预览限制，请下载后查看。`} />;
   if (preview.status === "loading") return <PreviewMessage message="正在加载预览…" />;
   if (preview.status === "error") return <PreviewMessage message={preview.message} />;
-  if (kind === "text") return <pre className="file-text-preview">{preview.text || "（空文件）"}</pre>;
+  if (kind === "text") return <MonacoText name={file.name} value={preview.text ?? ""} readOnly />;
   if (kind === "pdf") return <iframe className="file-pdf-preview" src={preview.url} title={`${file.name} PDF 预览`} />;
   return (
     <div className="file-image-preview">

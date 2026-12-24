@@ -64,6 +64,7 @@ internal fun ServerScreen(model: ServerViewModel, active: Boolean, actions: Feed
     }
     FileFeed(true, "$status · ${state.files.size} 个文件", state.busy, actions,
         onUpload = { if (state.connected) upload.launch(arrayOf("*/*")) else showSettings = true },
+        onUploadText = { name, content -> if (state.connected) model.uploadText(name, content) else showSettings = true },
         onSettings = { showSettings = true }) {
         state.message?.takeUnless { it == "已连接服务端" }?.let { item { Caption(it) } }
         if (state.files.isEmpty() && !state.busy) {

@@ -99,7 +99,11 @@ export function useRemoteWorkspace(enabled: boolean) {
     finally { setWorking(false); }
   }
 
-  return { state, files, selected, setSelectedKey, loading, error, busy, connect, remove, settingsOpen, setSettingsOpen };
+  async function refresh() {
+    apply(await (await request("/api/remote/state")).json());
+  }
+
+  return { state, files, selected, setSelectedKey, loading, error, busy, connect, remove, settingsOpen, setSettingsOpen, refresh };
 }
 
 export function RemoteConnection({ state, busy, onConnect }: {
