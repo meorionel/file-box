@@ -30,6 +30,17 @@ body {
   border-right: 1px solid var(--shell-border);
 }
 
+.workspace-logo {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.workspace-logo img {
+  display: block;
+  border-radius: 6px;
+}
+
 .workspace-display {
   display: flex;
   align-items: center;

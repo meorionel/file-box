@@ -2,6 +2,8 @@
 
 import type { ReactNode } from "react";
 import { usePathname } from "next/navigation";
+import Image from "next/image";
+import appIcon from "../icon.png";
 import { Icon } from "@iconify/react";
 import downloadIcon from "@iconify-icons/tabler/download";
 import settingsIcon from "@iconify-icons/tabler/settings";
@@ -28,7 +30,9 @@ export default function WorkspaceShell({ children }: { children: ReactNode }) {
   return (
     <div className="workspace-shell">
       <header className="workspace-header">
-        <div className="workspace-logo" />
+        <div className="workspace-logo">
+          <Image src={appIcon} alt="File Box" width={26} height={26} priority />
+        </div>
         <div className="workspace-brand">
           <span className="workspace-title">{isLan ? "局域网" : "远程"}</span>
           {isLan && <span className="workspace-summary" title="设备数量包含本机">{lan.node ? `${devices} 台设备 · ${lan.files.length} 个文件` : "正在连接…"}</span>}
