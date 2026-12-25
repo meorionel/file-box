@@ -24,6 +24,7 @@
     "tests/launch.test.ts",
     "tests/linux-autostart.test.ts",
     "tests/linux-tray.test.ts",
-    "tests/linux-compiled.test.ts"
+    "tests/linux-compiled.test.ts",
+    "build-all.ts"
   ]
 }

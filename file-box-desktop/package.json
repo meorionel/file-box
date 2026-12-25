@@ -12,7 +12,8 @@
     "typecheck": "tsc --noEmit",
     "check:windows": "bun scripts/check-windows.ts",
     "test:linux": "dbus-run-session -- env FILE_BOX_TEST_PRIVATE_DBUS=1 bun test --timeout 15000 tests/linux-tray.test.ts",
-    "test:linux:compiled": "dbus-run-session -- env FILE_BOX_TEST_PRIVATE_DBUS=1 bun test --timeout 15000 tests/linux-compiled.test.ts"
+    "test:linux:compiled": "dbus-run-session -- env FILE_BOX_TEST_PRIVATE_DBUS=1 bun test --timeout 15000 tests/linux-compiled.test.ts",
+    "build:all": "bun build-all.ts"
   },
   "dependencies": {
     "@cloudflare/kumo": "^2.22.0",

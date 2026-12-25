@@ -115,3 +115,37 @@ bun run test:linux:compiled  # 先打包 Linux，验证独立程序的托盘、�
 ```
 
 需要系统提供 dbus-run-session 执行上述测试。测试只修改临时目录，不接触真实桌面自启配置。目前通过了隔离 D-Bus 与 Linux x64 独立产物测试；Caelestia、KDE、Waybar、GNOME 的实际面板显示与登录自启仍需对应桌面验收。
+
+## 一次构建三个平台与 Windows 安装包
+
+在本目录安装依赖，并准备 NSIS 3（`makensis` 可在 PATH 找到）：
+
+```sh
+bun install
+bun run build:all
+# 也可直接运行：bun run build-all.ts
+```
+
+脚本 `build-all.ts` 放在 Desktop 根目录。先检查 NSIS，再构建一次前端并依次编译以下目标，最后调用 `installer/windows.nsi`：
+
+```text
+release/
+├── bun-darwin-arm64/       # macOS Apple Silicon
+├── bun-darwin-x64/         # macOS Intel
+├── bun-linux-x64/
+├── bun-linux-arm64/
+├── bun-windows-x64/
+├── installers/
+│   └── FileBox-0.1.0-windows-x64-setup.exe
+└── build-manifest.json
+```
+
+每个平台目录都包含程序、client/ 和 assets/，需整目录分发。Windows 用户可直接使用 setup.exe 安装包。其默认安装位置为 `%LOCALAPPDATA%/Programs/FileBox`，提供开始菜单快捷方式、可选桌面快捷方式和卸载入口；开机自启仍由托盘菜单控制。升级和卸载前先退出托盘程序，卸载保留 `%LOCALAPPDATA%/FileBox` 数据。
+
+NSIS 不在 PATH 时可通过环境变量 `MAKENSIS` 指定其可执行文件。Windows 上也会尝试查找 Program Files 中的标准 NSIS 安装位置：
+
+```sh
+MAKENSIS=/absolute/path/to/makensis bun run build:all
+```
+
+首次交叉编译需要联网下载相应 Bun 运行时。构建失败会以非零状态退出，全部成功后才写入本次 build-manifest.json。macOS 产物是未签名的命令行程序目录，尚未生成 .app/.dmg 或执行 Apple 签名、公证；Windows 安装包未签名。跨平台编译成功不代表已完成每个平台的实际运行与安装/卸载验收。

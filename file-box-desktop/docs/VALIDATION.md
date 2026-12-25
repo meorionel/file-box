@@ -44,3 +44,9 @@
 Linux SNI 的 IconName 设为空，直接使用由 toolbox-robot.png 生成的 ARGB IconPixmap，避免 Quickshell 优先走主题名称查找而显示占位图。Tooltip 使用同一像素图。像素资源不完整时报告错误。
 
 类型检查、隔离 D-Bus 测试、Linux 重打包及独立产物测试通过。新增断言：IconName 为空、D-Bus 图像字节与打包像素资源完全一致、分发 PNG 与仓库根目录 toolbox-robot.png 完全一致。实际 Caelestia 显示仍需用户桌面确认。
+
+## 三平台批量构建与 NSIS
+
+实际执行 `bun run build:all`：前端构建一次，macOS ARM64/x64、Linux ARM64/x64、Windows x64 共五份独立产物均编译成功，NSIS 3.12 生成 Windows setup.exe。已检查 macOS Mach-O 的 CPU 类型及 Linux ELF 的 e_machine 字段均与目标匹配；Windows PE 图标与 GUI 子系统检查通过，Linux 独立托盘运行测试通过。
+
+Windows 安装包使用当前用户安装，包含 client/、assets/、程序图标、快捷方式和卸载程序；脚本提供运行中文件检测，并保留用户数据。当前 Linux 环境尚未实际运行 Windows 安装/升级/卸载向导，也未在 macOS/ARM64 目标机启动程序。安装包与 macOS 程序未签名。
