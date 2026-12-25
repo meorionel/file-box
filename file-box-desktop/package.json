@@ -1,0 +1,53 @@
+{
+  "name": "file-box-desktop",
+  "version": "0.1.0",
+  "private": true,
+  "scripts": {
+    "dev": "bun src/main.ts --dev",
+    "start": "bun src/main.ts",
+    "build": "bun scripts/build.ts",
+    "package": "bun scripts/package.ts",
+    "test": "bun test tests/desktop.test.ts tests/launch.test.ts && bun run test:compat",
+    "test:compat": "bun scripts/test-compat.ts",
+    "typecheck": "tsc --noEmit",
+    "check:windows": "bun scripts/check-windows.ts"
+  },
+  "dependencies": {
+    "@cloudflare/kumo": "^2.22.0",
+    "@iconify-icons/tabler": "^2.0.17",
+    "@iconify/react": "^6.0.5",
+    "@julusian/bonjour-service": "^1.6.0",
+    "@monaco-editor/react": "^4.7.0",
+    "@phosphor-icons/react": "^2.1.10",
+    "monaco-editor": "^0.58.0",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "ws": "^8.23.4",
+    "hono": "^5.0.0",
+    "react-router": "^7.0.0"
+  },
+  "devDependencies": {
+    "@hono/cli": "^1.0.0",
+    "@types/bun": "latest",
+    "@types/node": "^20",
+    "@types/pngjs": "^6.0.5",
+    "@types/react": "^19",
+    "@types/react-dom": "^19",
+    "@vitejs/plugin-react": "^5.0.0",
+    "png-to-ico": "^3.0.2",
+    "pngjs": "^7.0.0",
+    "resedit": "^3.1.1",
+    "typescript": "^5",
+    "vite": "^7.0.0"
+  },
+  "packageManager": "bun@1.4.4",
+  "ignoreScripts": [
+    "sharp",
+    "unrs-resolver"
+  ],
+  "trustedDependencies": [
+    "sharp",
+    "unrs-resolver"
+  ],
+  "type": "module"
+}

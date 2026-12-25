@@ -1,0 +1,26 @@
+{
+  "compilerOptions": {
+    "target": "ESNext",
+    "module": "ESNext",
+    "moduleResolution": "bundler",
+    "strict": true,
+    "jsx": "react-jsx",
+    "allowJs": true,
+    "checkJs": false,
+    "allowImportingTsExtensions": true,
+    "noEmit": true,
+    "esModuleInterop": true,
+    "skipLibCheck": true,
+    "types": [
+      "bun",
+      "vite/client"
+    ]
+  },
+  "include": [
+    "src",
+    "scripts",
+    "vite.config.ts",
+    "tests/desktop.test.ts",
+    "tests/launch.test.ts"
+  ]
+}

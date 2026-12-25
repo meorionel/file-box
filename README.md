@@ -21,11 +21,12 @@ File Box 是一个面向 Android 和 Web 的文件共享工具，支持上传文
 
 ## 子项目与文档
 
-本仓库包含三个子项目，安装、运行和配置说明请查看各自的 README：
+本仓库包含四个子项目，安装、运行和配置说明请查看各自的 README：
 
 | 子项目 | 用途 | 文档 |
 | --- | --- | --- |
 | `file-box-android` | Kotlin + Compose 原生 Android 客户端，支持局域网与远程共享。 | [Android 使用说明](./file-box-android/README.md) |
+| `file-box-desktop` | Bun 本地桌面服务，提供原有 Web UI、局域网与远程共享。 | [Desktop 使用说明](./file-box-desktop/README.md) |
 | `file-box-web` | Next.js 网页客户端与本机适配器，提供文件列表、预览、文本草稿和上传功能。 | [Web 使用说明](./file-box-web/README.md) |
 | `file-box-server` | 基于 Hono、Cloudflare Workers 和 R2 的远程文件服务，通过 WebSocket 同步列表变更。 | [服务端部署说明](./file-box-server/README.md) |
 

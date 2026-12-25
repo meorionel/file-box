@@ -1,0 +1,20 @@
+import { mkdir, cp } from "node:fs/promises";
+import path from "node:path";
+import { applyWindowsIcon, prepareIcons } from "./icons";
+import "./build";
+const target = process.argv[2] || `bun-${process.platform}-${process.arch}`;
+const windows = target.startsWith("bun-windows-");
+const directory = path.resolve("release", target);
+await mkdir(directory, { recursive: true });
+const icon = await prepareIcons();
+const executable = path.join(directory, windows ? "filebox.exe" : "filebox");
+const flags = windows ? ["--windows-hide-console"] : [];
+// Bun's native resource flags require a Windows build host.
+if (windows && process.platform === "win32") flags.push("--windows-icon", icon);
+const child = Bun.spawn([process.execPath, "build", "--compile", `--target=${target}`, "src/main.ts", "--external", "vite", ...flags, "--outfile", executable], { stdout: "inherit", stderr: "inherit" });
+if (await child.exited) process.exit(1);
+if (windows && process.platform !== "win32") await applyWindowsIcon(executable, icon);
+await mkdir(path.join(directory, "assets"), { recursive: true });
+await cp(icon, path.join(directory, "assets/filebox.ico"));
+await cp("assets/toolbox-robot.png", path.join(directory, "assets/toolbox-robot.png"));
+await cp("dist/client", path.join(directory, "client"), { recursive: true });
