@@ -30,6 +30,10 @@ File Box 是一个面向 Android 和 Web 的文件共享工具，支持上传文
 | `file-box-web` | Next.js 网页客户端与本机适配器，提供文件列表、预览、文本草稿和上传功能。 | [Web 使用说明](./file-box-web/README.md) |
 | `file-box-server` | 基于 Hono、Cloudflare Workers 和 R2 的远程文件服务，通过 WebSocket 同步列表变更。 | [服务端部署说明](./file-box-server/README.md) |
 
+## NixOS / Home Manager
+
+Desktop 版本支持 Flake 安装：`nix run github:meorionel/file-box#file-box`。声明式安装、自启和构建验证见 [Desktop 文档](./file-box-desktop/README.md#nixos--home-manager)。
+
 ## 免责声明
 
 - 本项目按“现状”提供，不对其适用性、可用性或数据安全作出保证。请在使用前自行评估风险，并备份重要文件。

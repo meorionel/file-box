@@ -18,7 +18,7 @@ class TrayMenu extends Interface {
   const common = { enabled: v("b", true), visible: v("b", true) };
   if (id === 0) return { "children-display": v("s", "submenu") };
   if (id === 1) return { ...common, label: v("s", "打开 File Box") };
-  if (id === 2) return { ...common, label: v("s", "开机自启"), "toggle-type": v("s", "checkmark"), "toggle-state": v("i", this.checked ? 1 : 0) };
+  if (id === 2) return { ...common, enabled: v("b", !this.startup.managed), label: v("s", this.startup.managed ? "开机自启（由 Nix 管理）" : "开机自启"), "toggle-type": v("s", "checkmark"), "toggle-state": v("i", this.checked ? 1 : 0) };
   if (id === 3) return { type: v("s", "separator") };
   if (id === 4) return { ...common, label: v("s", "退出 File Box") };
   throw new DBusError("com.canonical.dbusmenu.Error.InvalidMenu", "Unknown item");
@@ -47,6 +47,7 @@ class TrayMenu extends Interface {
   if (event !== "clicked") return;
   if (id === 1) this.actions.onOpen();
   if (id === 2) {
+   if (this.startup.managed) return;
    const operation = this.mutation.then(async () => {
     try { await this.startup.setEnabled(!await this.startup.enabled()); await this.refresh(); }
     catch { this.actions.warn?.("无法修改开机自启，请检查用户配置目录权限或自启配置"); throw new DBusError("com.canonical.dbusmenu.Error.Failed", "无法修改开机自启"); }

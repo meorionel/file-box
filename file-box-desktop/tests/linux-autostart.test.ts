@@ -58,3 +58,23 @@ test("unowned desktop entries are not overwritten", async () => {
   expect(await readFile(file, "utf8")).toBe("user entry");
  } finally { await rm(root, { recursive: true, force: true }); }
 });
+
+test("declarative autostart reports its state without changing either desktop or Hyprland configuration", async () => {
+ const root = await mkdtemp(path.join(os.tmpdir(), "filebox-managed-"));
+ try {
+  await mkdir(path.join(root, "hypr"));
+  const conf = path.join(root, "hypr/hyprland.conf");
+  await writeFile(conf, "# Home Manager configuration\n");
+  for (const state of ["0", "1"]) {
+   const startup = createLinuxAutostart({ executable: "/nix/store/filebox", data: "/tmp/data", env: {
+    XDG_CONFIG_HOME: root, XDG_CURRENT_DESKTOP: "Hyprland", FILE_BOX_MANAGED_AUTOSTART: state,
+   } });
+   expect(startup.managed).toBe(true);
+   expect(await startup.enabled()).toBe(state === "1");
+   await expect(startup.setEnabled(state !== "1")).rejects.toThrow("Home Manager");
+   expect(await readFile(conf, "utf8")).toBe("# Home Manager configuration\n");
+   expect(await Bun.file(path.join(root, "autostart/file-box.desktop")).exists()).toBe(false);
+   expect(await Bun.file(path.join(root, "filebox/autostart.sh")).exists()).toBe(false);
+  }
+ } finally { await rm(root, { recursive: true, force: true }); }
+});

@@ -18,6 +18,13 @@ export function shellQuote(value: string) {
 }
 export function createLinuxAutostart(options: { executable: string; data: string; env?: NodeJS.ProcessEnv }) {
  const env = options.env ?? process.env;
+ // A declarative package owns autostart; never inspect or write desktop/Hyprland files.
+ const managed = env.FILE_BOX_MANAGED_AUTOSTART === "0" || env.FILE_BOX_MANAGED_AUTOSTART === "1";
+ if (managed) return {
+  managed: true,
+  async enabled() { return env.FILE_BOX_MANAGED_AUTOSTART === "1"; },
+  async setEnabled(_value: boolean) { throw new Error("开机自启由 Nix / Home Manager 管理"); },
+ };
  const config = path.resolve(env.XDG_CONFIG_HOME || path.join(os.homedir(), ".config"));
  const desktop = path.join(config, "autostart/file-box.desktop");
  const launcher = path.join(config, "filebox/autostart.sh");
@@ -34,6 +41,7 @@ export function createLinuxAutostart(options: { executable: string; data: string
   return (entry.includes(marker) && !/^Hidden=true$/m.test(entry)) || conf.includes(begin);
  };
  return {
+  managed: false,
   enabled,
   async setEnabled(value: boolean) {
    const entry = await read(desktop);
