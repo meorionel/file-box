@@ -1,1 +1,2 @@
-/build
+# Locally exported release packages
+/release/

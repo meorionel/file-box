@@ -1,8 +1,12 @@
-node_modules/
-dist/
-release/
-.data/
-public/monaco/
-public/icon.png
-assets/filebox.ico
-assets/tray-32.argb
+# Build and packaging output
+/dist/
+/release/
+
+# Local application data
+/.data/
+
+# Generated editor assets and icons
+/public/monaco/
+/public/icon.png
+/assets/filebox.ico
+/assets/tray-32.argb
