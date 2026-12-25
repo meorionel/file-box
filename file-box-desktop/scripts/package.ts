@@ -11,10 +11,11 @@ const executable = path.join(directory, windows ? "filebox.exe" : "filebox");
 const flags = windows ? ["--windows-hide-console"] : [];
 // Bun's native resource flags require a Windows build host.
 if (windows && process.platform === "win32") flags.push("--windows-icon", icon);
-const child = Bun.spawn([process.execPath, "build", "--compile", `--target=${target}`, "src/main.ts", "--external", "vite", ...flags, "--outfile", executable], { stdout: "inherit", stderr: "inherit" });
+const child = Bun.spawn([process.execPath, "build", "--compile", `--target=${target}`, "src/main.ts", "--external", "vite", "--external", "usocket", "--external", "x11", ...flags, "--outfile", executable], { stdout: "inherit", stderr: "inherit" });
 if (await child.exited) process.exit(1);
 if (windows && process.platform !== "win32") await applyWindowsIcon(executable, icon);
 await mkdir(path.join(directory, "assets"), { recursive: true });
 await cp(icon, path.join(directory, "assets/filebox.ico"));
+await cp("assets/tray-32.argb", path.join(directory, "assets/tray-32.argb"));
 await cp("assets/toolbox-robot.png", path.join(directory, "assets/toolbox-robot.png"));
 await cp("dist/client", path.join(directory, "client"), { recursive: true });

@@ -44,7 +44,7 @@ tests/                      原回归与新增桌面测试
 
 ## 验证与限制
 
-本机验证：类型检查、Vite 构建、18 项默认测试通过；指定本机 JDK 后 JVM 双向 WATCH/GET、modified UTF-8 与真实 mDNS 自动发现全部通过，总计 21 项测试。大文件测试以分块流上传 12 MiB；协议另覆盖超过 32 位的长度，不代表已实际传输多 GB 文件。
+本机验证：类型检查、Vite 构建、22 项默认测试通过；指定本机 JDK 后 JVM 双向 WATCH/GET、modified UTF-8 与真实 mDNS 自动发现全部通过，总计 25 项常规测试；另有 2 项隔离 Linux 托盘与独立产物测试。大文件测试以分块流上传 12 MiB；协议另覆盖超过 32 位的长度，不代表已实际传输多 GB 文件。
 
 ```sh
 FILE_BOX_JAVA=/path/to/java FILE_BOX_TEST_MDNS=1 bun run test
@@ -77,3 +77,41 @@ bun run check:windows
 图标源文件为 `assets/toolbox-robot.png`（来自仓库根目录的同名图片），构建时自动生成 16、32、48、256 像素 ICO 与浏览器图标。更换图标后重新打包即可。
 
 Windows PE 结构检查可验证图标和隐藏控制台标志，不能代替 Windows 实机交互测试。发布前请在 Windows 10/11 上检查：双击无终端、托盘菜单和双击打开网页、勾选后注销/登录只出现托盘、取消后不再自启、退出后端口释放、异常结束主进程后托盘辅助进程退出。
+
+## Linux 状态栏：Hyprland / Caelestia 与其他桌面
+
+Linux 独立程序通过会话 D-Bus 导出 StatusNotifierItem（SNI）与 DBusMenu，使用相同的机器人图标。无需 GTK、Electron 或原生 Node 插件。左键打开网页；右键提供 **打开 File Box / 开机自启 / 退出 File Box**。自启启动不打开网页，手动启动保持原行为。
+
+```sh
+bun run package bun-linux-x64
+./release/bun-linux-x64/filebox
+```
+
+请完整保留同目录的 client/ 和 assets/，并以桌面登录用户运行，不要用 sudo。托盘只在打包后的 Linux 程序中启用；源码开发服务保持原行为。无桌面 D-Bus 的 SSH/服务器环境下，文件服务继续运行；可设 `FILE_BOX_NO_TRAY=1` 主动禁用托盘。状态栏晚于程序启动或重启时，程序会重新注册。
+
+桌面支持条件：
+
+| 桌面/状态栏 | 要求 |
+| --- | --- |
+| Hyprland + Caelestia / Quickshell | 启用系统托盘，折叠时展开；不要将应用 ID `file-box` 放入 hiddenIcons。[Caelestia 托盘实现](https://github.com/caelestia-dots/shell/blob/main/modules/bar/components/Tray.qml) |
+| Waybar | 配置中包含 `tray` 模块。[Waybar 托盘文档](https://github.com/Alexays/Waybar/wiki/Module:-Tray) |
+| KDE Plasma / 其他 SNI 面板 | 开启状态通知器/系统托盘组件；按 SNI / DBusMenu 协议适配，尚未逐个桌面实测 |
+| GNOME Shell | 需要启用 [AppIndicator / KStatusNotifierItem 扩展](https://extensions.gnome.org/extension/615/appindicator-support/) |
+| 仅支持旧 XEmbed 的面板 | 本次未实现 XEmbed，需启用支持 SNI 的面板插件 |
+
+开机自启默认关闭，仅在菜单点击时修改当前用户配置，不在普通启动时自动安装：
+
+- 普通桌面：按 [XDG Autostart](https://specifications.freedesktop.org/autostart/latest/) 创建 `$XDG_CONFIG_HOME/autostart/file-box.desktop`（默认 ~/.config）。
+- Hyprland：若检测到 Hyprland 会话并存在 `~/.config/hypr/hyprland.conf`，在其中增删带 `BEGIN/END File Box autostart` 标记的 `exec-once` 块，保留其他配置、文件权限及符号链接。该分支不再创建 XDG 启动项，避免重复启动。
+- 两种方式都调用 `~/.config/filebox/autostart.sh`，记录可执行文件与数据目录并传入 `--autostart`。支持路径空格与中文。迁移程序位置后，取消并重新勾选自启。
+- 自定义 Hyprland 主配置可用 `FILE_BOX_HYPRLAND_CONFIG=/absolute/path/hyprland.conf` 指定。若不存在可编辑的主配置，则回退 XDG；纯 Hyprland 会话还需有 XDG 自启管理器。
+- Home Manager / Nix 管理的只读 Hyprland 配置无法由菜单改写，需在声明式配置中添加相同 `exec-once` 调用。菜单修改失败会返回错误并保留真实勾选状态；不会覆盖只读文件或接管用户自建的同名 .desktop。
+
+验证命令：
+
+```sh
+bun run test:linux           # 隔离 D-Bus 会话内的协议与菜单测试
+bun run test:linux:compiled  # 先打包 Linux，验证独立程序的托盘、静默自启、打开网页与退出
+```
+
+需要系统提供 dbus-run-session 执行上述测试。测试只修改临时目录，不接触真实桌面自启配置。目前通过了隔离 D-Bus 与 Linux x64 独立产物测试；Caelestia、KDE、Waybar、GNOME 的实际面板显示与登录自启仍需对应桌面验收。

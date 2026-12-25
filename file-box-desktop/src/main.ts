@@ -8,6 +8,7 @@ import { RemoteService } from "./server/remote/service.mjs";
 import { createApp } from "./server/app";
 import { openBrowser, shouldOpenBrowser } from "./platform/launch";
 import { startWindowsTray } from "./platform/windows-tray";
+import { startLinuxTray } from "./platform/linux-tray";
 const dataOption = process.argv.indexOf("--data-dir");
 if (dataOption >= 0) {
  if (!process.argv[dataOption + 1]) throw new Error("缺少数据目录");
@@ -20,7 +21,7 @@ let peer: PeerNode | undefined, remote: RemoteService | undefined;
 let server: ReturnType<typeof Bun.serve> | undefined;
 let ui: ReturnType<typeof createApp> | undefined;
 let vite: any;
-let tray: Awaited<ReturnType<typeof startWindowsTray>> | undefined;
+let tray: { stop(): Promise<void> } | undefined;
 let closing: Promise<void> | undefined;
 const close = () => closing ??= (async () => {
  await tray?.stop();
@@ -74,6 +75,16 @@ try {
    onOpen: () => openBrowser(address),
    onExit: () => { void close().then(() => process.exit(0)); },
   });
+ }
+ if (process.platform === "linux" && compiled && process.env.FILE_BOX_NO_TRAY !== "1") {
+  try {
+   tray = await startLinuxTray({
+    assets: path.join(path.dirname(process.execPath), "assets"),
+    executable: process.execPath, data: config.data,
+    onOpen: () => openBrowser(address),
+    onExit: () => { void close().then(() => process.exit(0)); },
+   });
+  } catch { console.warn("Linux 托盘不可用，请检查桌面 D-Bus 与状态栏托盘支持；文件服务继续运行。"); }
  }
  if (shouldOpenBrowser()) openBrowser(address);
  for (const signal of ["SIGINT", "SIGTERM"] as const) process.on(signal, () => { void close().then(() => process.exit(0)); });

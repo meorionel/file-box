@@ -25,6 +25,15 @@ export async function prepareIcons() {
   }
   item.data = Data.RawIconItem.from(PNG.sync.write(png), 256, 256, 32);
  }
+ const frame = ico.icons.find(item => item.data.isIcon() && item.data.width === 32)!.data;
+ if (!frame.isIcon()) throw new Error("Missing 32px icon");
+ const bgra = new Uint8Array(frame.pixels), argb = Buffer.alloc(32 * 32 * 4);
+ for (let y = 0; y < 32; y++) for (let x = 0; x < 32; x++) {
+  const src = ((31 - y) * 32 + x) * 4, dest = (y * 32 + x) * 4;
+  argb[dest] = bgra[src + 3]!; argb[dest + 1] = bgra[src + 2]!;
+  argb[dest + 2] = bgra[src + 1]!; argb[dest + 3] = bgra[src]!;
+ }
+ await writeFile(path.join(root, "assets/tray-32.argb"), argb);
  const icon = path.join(root, "assets/filebox.ico");
  await writeFile(icon, new Uint8Array(ico.generate()));
  return icon;

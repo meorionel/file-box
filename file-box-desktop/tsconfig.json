@@ -21,6 +21,9 @@
     "scripts",
     "vite.config.ts",
     "tests/desktop.test.ts",
-    "tests/launch.test.ts"
+    "tests/launch.test.ts",
+    "tests/linux-autostart.test.ts",
+    "tests/linux-tray.test.ts",
+    "tests/linux-compiled.test.ts"
   ]
 }
