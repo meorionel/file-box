@@ -20,6 +20,79 @@ bun run package    # release/bun-<platform>-<arch>/
 
 跨平台打包：`bun run package bun-windows-x64`、`bun-linux-x64`、`bun-linux-arm64`、`bun-darwin-arm64`、`bun-darwin-x64`。只有当前 Linux x64 产物实际启动验证，其他平台须在目标系统测试后发布；未签名或公证。
 
+## NixOS / Home Manager
+
+桌面版本提供 Nix Flake，支持 `x86_64-linux` 和 `aarch64-linux`。安装不需要 NSIS、Node.js 或手动运行 `bun install`。以下命令适用于启用 `nix-command` 和 `flakes` 的 Nix。
+
+```sh
+nix run github:meorionel/file-box#file-box
+nix profile install github:meorionel/file-box#file-box
+# 安装后从应用菜单启动 File Box，或执行 filebox。
+```
+
+### 声明式安装
+
+在自己的系统 Flake 的 `inputs` 中添加：
+
+```nix
+inputs.file-box.url = "github:meorionel/file-box";
+```
+
+如果用 NixOS 集成 Home Manager，在现有用户模块列表中导入模块（此处假设 `inputs` 已在 outputs 中绑定，用户名仅为示例）：
+
+```nix
+home-manager.users.meorion = {
+  imports = [ inputs.file-box.homeManagerModules.default ];
+  programs.file-box = {
+    enable = true;
+    autostart = true; # 默认 false
+    autostartMethod = "systemd"; # "xdg" 或 "manual"
+  };
+};
+```
+
+独立 Home Manager 同样可把 `inputs.file-box.homeManagerModules.default` 加进其 `modules` 列表，再设置 `programs.file-box.enable`。也可只安装包，不导入模块：
+
+```nix
+home.packages = [
+  inputs.file-box.packages.${pkgs.stdenv.hostPlatform.system}.default
+];
+```
+
+系统级仅安装程序时，可将相同包放入 `environment.systemPackages`，但仍应以桌面用户运行。不要启动系统级守护进程或使用 sudo。
+
+- `systemd`：创建用户级服务，跟随 `graphical-session.target`；用 `systemctl --user status file-box` 查看。需要桌面会话启动该 target 并将桌面环境导入 user manager。
+- `xdg`：Home Manager 声明式生成 XDG Autostart 项，适用于支持该协议的桌面。
+- `manual`：在没有 graphical-session.target 或 XDG 管理器的纯 Hyprland 中，设置 `autostart = true; autostartMethod = "manual";`，再由自己的声明式 Hyprland 启动配置运行 `filebox --autostart`（传统配置为 `exec-once = filebox --autostart`）。无需运行第二份服务。
+
+自启默认为关闭，登录自启不会打开浏览器。Nix 包的托盘自启选项只显示声明式状态，不允许修改 Hyprland 配置、自启脚本或 XDG 自启文件。若旧安装已创建自启项，请先通过旧程序取消或手动移除旧的 File Box 项，避免重复启动（不要删除其他应用的启动项）。运行中的程序可从 Caelestia/Waybar 托盘打开网页或退出；必要时重启程序使配置状态生效。
+
+数据仍存放在 `$XDG_DATA_HOME/filebox`（默认 `~/.local/share/filebox`），不写入 Nix store，更新/卸载不删除数据。程序维持现有回环 HTTP 和用户会话 D-Bus。LAN 防火墙由 NixOS 管理，默认不开放；仅对可信的实际局域网接口放行：
+
+```nix
+networking.firewall.interfaces."wlp9s0" = {
+  allowedUDPPorts = [ 5353 ];
+  allowedTCPPorts = [ 38457 ];
+};
+```
+
+替换接口名，并保持 TCP 端口与应用设置一致。不要开放 HTTP 管理端口 38456；LAN 尚未实现认证或加密。
+
+### 从源码构建和验证
+
+在仓库根目录执行：
+
+```sh
+nix flake check --no-update-lock-file
+nix build .#file-box --no-update-lock-file
+bash nix/smoke.sh result
+dbus-run-session -- env FILE_BOX_SMOKE_TRAY=1 bash nix/smoke.sh result
+```
+
+Flake 锁定 Nixpkgs 和 bun2nix；依赖 tarball 使用 `bun.lock` 中的 SHA-512，Nix 在固定输出 fetcher 中下载，普通构建沙箱不联网。依赖变更后从仓库根目录运行 `bun nix/update-bun-deps.mjs`，提交更新后的 manifest 与 Bun lock。构建只编译当前 Linux 系统的产物，复用现有打包脚本、不联网下载交叉编译运行时；Nixpkgs 中的 Bun 版本由 flake.lock 固定（与开发指定的 Bun 1.4.4 同一系列）。
+
+交付文件在 `result/lib/file-box`，可执行入口在 `result/bin/filebox`。Nix 构建检查类型、启动逻辑以及资源文件；独立 smoke 在临时 XDG 目录验证 HTTP、SPA、Monaco、数据持久化、退出，并可在隔离 D-Bus 会话中验证 SNI/DBusMenu。真实的 Caelestia 托盘和登录行为仍需桌面实机验收。
+
 ## 目录与数据
 
 ```text

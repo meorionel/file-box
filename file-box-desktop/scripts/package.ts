@@ -12,7 +12,11 @@ export async function packageTarget(target: string, preparedIcon?: string) {
  const flags = windows ? ["--windows-hide-console"] : [];
  // Bun's native resource flags require a Windows build host.
  if (windows && process.platform === "win32") flags.push("--windows-icon", icon);
- const child = Bun.spawn([process.execPath, "build", "--compile", `--target=${target}`, "src/main.ts", "--external", "vite", "--external", "usocket", "--external", "x11", ...flags, "--outfile", executable], { stdout: "inherit", stderr: "inherit" });
+ // Nix builds only for the native host and must not download another runtime.
+ const native = process.env.FILE_BOX_NATIVE_COMPILE === "1";
+ if (native && target !== `bun-${process.platform}-${process.arch}`) throw new Error("Native compilation requires the host target");
+ const targetFlags = native ? [] : [`--target=${target}`];
+ const child = Bun.spawn([process.execPath, "build", "--compile", ...targetFlags, "src/main.ts", "--external", "vite", "--external", "usocket", "--external", "x11", ...flags, "--outfile", executable], { stdout: "inherit", stderr: "inherit" });
  if (await child.exited) throw new Error("编译失败: " + target);
  if (windows && process.platform !== "win32") await applyWindowsIcon(executable, icon);
  await mkdir(path.join(directory, "assets"), { recursive: true });
