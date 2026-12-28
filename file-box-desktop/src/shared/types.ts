@@ -5,6 +5,7 @@ export type SharedFile = {
   mime: string;
   peer: string | null;
   source: string;
+  uploadedAt?: string;
 };
 
 export type PeerState = {

@@ -31,7 +31,7 @@ export default function MonacoText({ name, value, readOnly = false, onChange }: 
       loading={<div className="preview-message">正在加载编辑器…</div>}
       options={{
         readOnly, domReadOnly: readOnly, automaticLayout: true,
-        minimap: { enabled: false }, fontSize: 13, lineHeight: 24,
+        minimap: { enabled: false }, fontSize: 14, lineHeight: 24,
         padding: { top: 20, bottom: 20 }, scrollBeyondLastLine: false,
         wordWrap: "on", renderLineHighlight: readOnly ? "none" : "line",
         ariaLabel: readOnly ? "只读文本预览" : "编辑文件内容",

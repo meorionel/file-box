@@ -1,16 +1,21 @@
 "use client";
 
-import { useEffect, useRef, useState, type ChangeEvent } from "react";
+import { useEffect, useImperativeHandle, useRef, useState, type ChangeEvent, type Ref } from "react";
 import { Icon } from "@iconify/react";
 import uploadIcon from "@iconify-icons/tabler/upload";
 import xIcon from "@iconify-icons/tabler/x";
 import { Button } from "@cloudflare/kumo/components/button";
 import { formatSize } from "./lan-workspace";
 
+export type UploadHandle = { uploadFiles: (files: File[]) => Promise<void>; trigger: () => void };
+
 type Progress = { name: string; index: number; total: number; percent: number };
 type Result = { name: string; error?: string };
 
-export default function WorkspaceUpload({ remote, disabled, maxBytes, onUploaded, getFile, label = "上传文件", onUploadingChange }: {
+export default function WorkspaceUpload({ remote, disabled, maxBytes, onUploaded, getFile, label = "上传文件", onUploadingChange, ref, icon = uploadIcon, onFileUploaded }: {
+  ref?: Ref<UploadHandle>;
+  icon?: typeof uploadIcon;
+  onFileUploaded?: (id: string) => void;
   remote: boolean;
   disabled: boolean;
   maxBytes: number;
@@ -48,7 +53,10 @@ export default function WorkspaceUpload({ remote, disabled, maxBytes, onUploaded
         if (event.lengthComputable && mounted.current) setProgress({ name: file.name, index, total, percent: Math.round(event.loaded / event.total * 100) });
       };
       xhr.onload = () => {
-        if (xhr.status >= 200 && xhr.status < 300) resolve();
+        if (xhr.status >= 200 && xhr.status < 300) {
+          try { const data = JSON.parse(xhr.responseText); if (typeof data.id === "string") onFileUploaded?.(data.id); } catch { /* Upload succeeded without metadata. */ }
+          resolve();
+        }
         else {
           let message = `上传失败（${xhr.status}）`;
           try { message = JSON.parse(xhr.responseText).error || message; } catch { /* Non-JSON error response. */ }
@@ -110,12 +118,14 @@ export default function WorkspaceUpload({ remote, disabled, maxBytes, onUploaded
     }
   }
 
+  useImperativeHandle(ref, () => ({ uploadFiles, trigger }));
+
   const title = disabled ? remote ? "请先连接远程服务" : "正在连接局域网服务" : remote ? "上传到远程" : "上传到局域网";
   return (
     <>
       {!getFile && <input ref={input} type="file" multiple hidden aria-label="选择上传文件" disabled={disabled || !!progress} onChange={selectFiles} />}
       <Button variant="ghost" shape="square" aria-label={label} title={disabled ? title : label} disabled={disabled || !!progress} aria-busy={!!progress} onClick={trigger}>
-        <Icon icon={uploadIcon} width={20} height={20} aria-hidden="true" />
+        <Icon icon={icon} width={20} height={20} aria-hidden="true" />
       </Button>
       {notice && <section className="upload-notice" aria-label="上传状态">
         <div className="upload-notice-heading"><span>{progress ? `正在上传 ${progress.index}/${progress.total}` : `已上传 ${results.filter((result) => !result.error).length} 个文件`}</span>
