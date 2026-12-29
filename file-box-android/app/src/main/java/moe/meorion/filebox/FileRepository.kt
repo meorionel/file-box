@@ -9,6 +9,8 @@ import android.provider.OpenableColumns
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.*
@@ -19,7 +21,8 @@ import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Semaphore
 
-internal data class SharedFile(val entry: FileEntry, val peer: String? = null, val sentAt: Long = 0) {
+internal data class SharedFile(val entry: FileEntry, val peer: String? = null, val sentAt: Long = 0,
+    val peerName: String? = null, val online: Boolean = true, val cached: Boolean = peer == null) {
     val key get() = "${peer ?: "local"}/${entry.id}"
 }
 internal data class FileBoxState(
@@ -36,10 +39,12 @@ internal class FileRepository(private val context: Context) {
     private val directory = File(context.filesDir, "shared").apply { mkdirs() }
     private val index = File(directory, "index.json")
     private val local = MutableStateFlow(loadIndex())
-    private val mutableState = MutableStateFlow(FileBoxState(local.value.map { localFile(it) }))
+    private val catalogStore = PeerCatalogStore(File(context.filesDir, "peers"))
+    private val mutableState = MutableStateFlow(FileBoxState())
     val state = mutableState.asStateFlow()
-    private val peers = ConcurrentHashMap<String, Pair<NsdServiceInfo, List<FileEntry>>>()
-    private val observedTimes = ConcurrentHashMap<String, Long>()
+    private data class OnlinePeer(val info: NsdServiceInfo, val id: String, val socket: Socket?)
+    private val peers = ConcurrentHashMap<String, OnlinePeer>()
+    private val downloads = ConcurrentHashMap<String, Mutex>()
     private val jobs = ConcurrentHashMap<String, Job>()
     private val peerSockets = ConcurrentHashMap<String, Socket>()
     private val sockets = ConcurrentHashMap.newKeySet<Socket>()
@@ -47,7 +52,8 @@ internal class FileRepository(private val context: Context) {
     private val nsd = context.getSystemService(NsdManager::class.java)
     private val resolveLock = Semaphore(1)
     private val notification = Object()
-    private val serviceName = "Filebox-${android.os.Build.MODEL.replace(Regex("[^a-zA-Z0-9 _.-]"), "").take(16)}-${UUID.randomUUID()}"
+    private val deviceId = persistentDeviceId(directory)
+    internal val serviceName = "Filebox-${android.os.Build.MODEL.replace(Regex("[^a-zA-Z0-9 _.-]"), "").take(16)}-$deviceId"
     @Volatile private var running = false
     private var server: ServerSocket? = null
     private var multicast: WifiManager.MulticastLock? = null
@@ -56,12 +62,36 @@ internal class FileRepository(private val context: Context) {
 
     private fun localFile(entry: FileEntry) = SharedFile(entry, sentAt = File(directory, entry.id).lastModified())
 
+    init { publish(null) }
+
     private fun publish(error: String? = mutableState.value.error) = synchronized(this) {
+        val online = peers.values.associateBy { it.id }
         mutableState.value = FileBoxState(
-            local.value.map { localFile(it) } + peers.flatMap { (name, peer) ->
-                peer.second.map { SharedFile(it, name, observedTimes.getOrPut("$name/${it.id}") { System.currentTimeMillis() }) }
-            }, peers.size, peers.keys.sorted(), running, error,
+            files = local.value.map { localFile(it) } + catalogStore.snapshots().flatMap { peer ->
+                peer.files.map { file -> SharedFile(file.entry, peer.id, file.sentAt, peer.name,
+                    online = peer.id in online, cached = catalogStore.isCached(peer.id, file)) }
+            }, peers = online.size, devices = online.values.map { it.info.serviceName }.sorted(), running = running, error = error,
         )
+    }
+
+    /** Called only after a complete WATCH catalog has been decoded. */
+    internal fun recordPeerCatalog(info: NsdServiceInfo, entries: List<FileEntry>, connection: Socket? = null,
+        alias: String = info.serviceName) = synchronized(this) {
+        if (connection != null && (!running || peerSockets[alias] !== connection)) return@synchronized
+        val id = peerIdentity(info.serviceName, info.attributes["device-id"]?.toString(Charsets.UTF_8))
+        try {
+            catalogStore.update(id, info.serviceName, entries)
+        } catch (e: Exception) {
+            publish("无法保存设备文件目录，请检查存储空间")
+            throw e
+        }
+        peers[alias] = OnlinePeer(info, id, connection)
+        publish(null)
+    }
+
+    internal fun peerUnavailable(name: String, connection: Socket? = null) = synchronized(this) {
+        if (connection == null || peers[name]?.socket === connection) peers.remove(name)
+        publish()
     }
 
     private fun loadIndex(): List<FileEntry> = runCatching {
@@ -135,22 +165,30 @@ internal class FileRepository(private val context: Context) {
         if (file.peer == null) return@withContext File(directory, file.entry.id).also {
             check(it.isFile) { "文件不存在" }
         }
-        val peer = peers[file.peer]?.first ?: error("对方已离线")
-        val folder = File(context.cacheDir, "previews").apply { mkdirs() }
-        val target = File.createTempFile("filebox-", ".download", folder)
-        try {
-            connect(peer).use { socket ->
-                val out = DataOutputStream(socket.getOutputStream())
-                WireProtocol.request(out, "GET")
-                out.writeUTF(file.entry.id)
-                out.flush()
-                val input = DataInputStream(socket.getInputStream())
-                val size = input.readLong()
-                check(size == file.entry.size) { "文件已不可用" }
-                target.outputStream().use { WireProtocol.copyExactly(input, it, size) }
-            }
-            target
-        } catch (e: Exception) { target.delete(); throw e }
+        downloads.getOrPut(file.key) { Mutex() }.withLock {
+            val record = catalogStore.find(file.peer, file.entry) ?: error("文件目录已更新，该文件已不可用")
+            catalogStore.cached(file.peer, record)?.let { return@withLock it }
+            val peer = peers.values.firstOrNull { it.id == file.peer }?.info
+                ?: error("对方已离线，文件尚未缓存，请在对方上线后重试")
+            val pending = catalogStore.newDownload(file.peer)
+            try {
+                connect(peer).use { socket ->
+                    val out = DataOutputStream(socket.getOutputStream())
+                    WireProtocol.request(out, "GET")
+                    out.writeUTF(file.entry.id)
+                    out.flush()
+                    val input = DataInputStream(socket.getInputStream())
+                    val size = input.readLong()
+                    check(size == file.entry.size) { "文件已不可用" }
+                    FileOutputStream(pending).use { output ->
+                        WireProtocol.copyExactly(input, output, size)
+                        output.fd.sync()
+                    }
+                }
+                ensureActive()
+                catalogStore.commit(file.peer, record, pending).also { publish(null) }
+            } finally { pending.delete() }
+        }
     }
 
     private fun connect(info: NsdServiceInfo): Socket = Socket().also { socket ->
@@ -186,6 +224,7 @@ internal class FileRepository(private val context: Context) {
                     serviceName = this@FileRepository.serviceName
                     serviceType = WireProtocol.SERVICE
                     port = listener.localPort
+                    setAttribute("device-id", deviceId)
                 }, NsdManager.PROTOCOL_DNS_SD, it)
             }
             discovery = object : NsdManager.DiscoveryListener {
@@ -196,11 +235,10 @@ internal class FileRepository(private val context: Context) {
                 override fun onServiceFound(info: NsdServiceInfo) {
                     if (!info.serviceName.startsWith(serviceName)) subscribe(info)
                 }
-                override fun onServiceLost(info: NsdServiceInfo) {
+                override fun onServiceLost(info: NsdServiceInfo) = synchronized(this@FileRepository) {
                     jobs.remove(info.serviceName)?.cancel()
                     runCatching { peerSockets.remove(info.serviceName)?.close() }
-                    peers.remove(info.serviceName)
-                    publish()
+                    peerUnavailable(info.serviceName)
                 }
             }.also { nsd.discoverServices(WireProtocol.SERVICE, NsdManager.PROTOCOL_DNS_SD, it) }
             publish(null)
@@ -228,36 +266,46 @@ internal class FileRepository(private val context: Context) {
         }
     }
 
-    private fun subscribe(info: NsdServiceInfo) {
-        jobs.computeIfAbsent(info.serviceName) {
-            scope.launch {
+    @Synchronized private fun subscribe(info: NsdServiceInfo) {
+        if (!running) return
+        val job = jobs.computeIfAbsent(info.serviceName) {
+            scope.launch(start = CoroutineStart.LAZY) {
+                val owner = currentCoroutineContext().job
                 while (isActive && running) {
                     var socket: Socket? = null
                     try {
                         val resolved = resolve(info)
+                        ensureActive()
                         socket = connect(resolved)
+                        ensureActive()
                         val connection = socket
-                        peerSockets[info.serviceName] = connection
-                        try {
-                            val out = DataOutputStream(connection.getOutputStream())
-                            WireProtocol.request(out, "WATCH")
-                            val input = DataInputStream(BufferedInputStream(connection.getInputStream()))
-                            while (isActive && running) {
-                                val catalog = WireProtocol.readCatalog(input)
-                                ensureActive()
-                                peers[info.serviceName] = resolved to catalog
-                                publish()
-                            }
-                        } finally { peerSockets.remove(info.serviceName, connection) }
+                        synchronized(this@FileRepository) {
+                            if (!running || jobs[info.serviceName] !== owner) throw CancellationException("订阅已停止")
+                            peerSockets[info.serviceName] = connection
+                        }
+                        val out = DataOutputStream(connection.getOutputStream())
+                        WireProtocol.request(out, "WATCH")
+                        val input = DataInputStream(BufferedInputStream(connection.getInputStream()))
+                        while (isActive && running) {
+                            val catalog = WireProtocol.readCatalog(input)
+                            ensureActive()
+                            recordPeerCatalog(resolved, catalog, connection, info.serviceName)
+                        }
                     } catch (e: CancellationException) { throw e
-                    } catch (_: Exception) {
-                        peers.remove(info.serviceName)
-                        publish()
-                    } finally { runCatching { socket?.close() } }
+                    } catch (_: Exception) { // The durable catalog is retained until a newer full catalog arrives.
+                    } finally {
+                        val connection = socket
+                        if (connection != null) synchronized(this@FileRepository) {
+                            peerSockets.remove(info.serviceName, connection)
+                            peerUnavailable(info.serviceName, connection)
+                        }
+                        runCatching { socket?.close() }
+                    }
                     delay(2_000)
                 }
             }
         }
+        job.start()
     }
 
     private fun serve(socket: Socket) {

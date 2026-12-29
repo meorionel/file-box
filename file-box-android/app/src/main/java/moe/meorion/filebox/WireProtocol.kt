@@ -40,11 +40,13 @@ internal object WireProtocol {
         val count = input.readInt()
         require(count in 0..MAX_FILES)
         return List(count) {
-            FileEntry(input.readUTF(), input.readUTF(), input.readLong(), input.readUTF()).also {
-                require(it.id.matches(Regex("[a-zA-Z0-9-]{1,80}")))
-                require(it.name.length <= 512 && it.mime.length <= 255 && it.size >= 0)
-            }
+            FileEntry(input.readUTF(), input.readUTF(), input.readLong(), input.readUTF()).also(::validateEntry)
         }
+    }
+
+    fun validateEntry(entry: FileEntry) {
+        require(entry.id.matches(Regex("[a-zA-Z0-9-]{1,80}")))
+        require(entry.name.length <= 512 && entry.mime.length <= 255 && entry.size >= 0)
     }
 
     fun copyExactly(input: InputStream, output: OutputStream, size: Long) {

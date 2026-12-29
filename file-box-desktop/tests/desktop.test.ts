@@ -3,10 +3,28 @@ import { mkdtemp, mkdir, rm, writeFile, readFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { createApp } from "../src/server/app";
-import { initializeDatabase, importLegacy } from "../src/server/database";
+import { initializeDatabase, importLegacy, persistentDeviceId } from "../src/server/database";
 import { useDatabase } from "../src/server/lib/storage";
 import { PeerNode } from "../src/server/peer/node.mjs";
 import { RemoteService } from "../src/server/remote/service.mjs";
+
+test("device identity persists across restarts for Android catalog reconciliation", async () => {
+ const dir = await mkdtemp(path.join(os.tmpdir(), "filebox-identity-"));
+ try {
+  const db = await initializeDatabase(dir, path.join(dir, "files"));
+  const id = persistentDeviceId(db);
+  expect(persistentDeviceId(db)).toBe(id);
+  const first = new PeerNode({ discovery: false, deviceId: id });
+  db.close();
+  const reopened = await initializeDatabase(dir, path.join(dir, "files"));
+  try {
+   const second = new PeerNode({ discovery: false, deviceId: persistentDeviceId(reopened) });
+   expect(second.name).toBe(first.name);
+   expect(second.name.endsWith(id)).toBe(true);
+   expect(Buffer.byteLength(second.name)).toBeLessThanOrEqual(63);
+  } finally { reopened.close(); }
+ } finally { await rm(dir, { recursive: true, force: true }); }
+});
 
 test("desktop HTTP streams, SSE, SQLite persistence, SPA and guards", async () => {
  const dir = await mkdtemp(path.join(os.tmpdir(), "filebox-desktop-"));

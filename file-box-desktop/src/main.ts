@@ -1,7 +1,7 @@
 import path from "node:path";
 import { readdir, readFile, copyFile, appendFile } from "node:fs/promises";
 import { configuration } from "./server/config";
-import { initializeDatabase, importLegacy } from "./server/database";
+import { initializeDatabase, importLegacy, persistentDeviceId } from "./server/database";
 import { useDatabase } from "./server/lib/storage";
 import { PeerNode } from "./server/peer/node.mjs";
 import { RemoteService } from "./server/remote/service.mjs";
@@ -50,7 +50,7 @@ try {
   db.query("INSERT INTO migrations VALUES (?)").run("sidecars");
  }
  useDatabase(db);
- peer = new PeerNode({ port: config.tcpPort });
+ peer = new PeerNode({ port: config.tcpPort, deviceId: persistentDeviceId(db) });
  await peer.start();
  const persistDevices = () => { for (const device of peer!.snapshot().peers) db!.query("INSERT OR REPLACE INTO devices VALUES (?, ?)").run(device.name, JSON.stringify(device)); };
  peer.on("change", persistDevices);

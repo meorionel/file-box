@@ -9,9 +9,10 @@ import { deleteFile, downloadFile, FileError, listFiles, saveFile } from "../lib
 import { catalog, long, MAX_FILES, request, utf, validId, WireReader } from "./wire.mjs";
 
 export class PeerNode extends EventEmitter {
-  constructor({ discovery = true, port = 0, host = "0.0.0.0", name } = {}) {
+  constructor({ discovery = true, port = 0, host = "0.0.0.0", name, deviceId = String(randomUUID()) } = {}) {
     super();
-    this.name = name ?? `Filebox-Web-${hostname().slice(0, 30)}-${randomUUID()}`;
+    this.deviceId = deviceId;
+    this.name = name ?? `Filebox-Web-${hostname().replace(/[^a-zA-Z0-9_.-]/g, "").slice(0, 14)}-${deviceId}`;
     this.discovery = discovery;
     this.port = port;
     this.host = host;
@@ -64,7 +65,7 @@ export class PeerNode extends EventEmitter {
       });
       // The TCP listener above uses an IPv4 host. Advertising AAAA records lets
       // Android's NSD resolve an IPv6 address on which we cannot accept WATCH/GET.
-      this.service = this.bonjour.publish({ name: this.name, type: "filebox", protocol: "tcp", port: this.port, disableIPv6: true });
+      this.service = this.bonjour.publish({ name: this.name, type: "filebox", protocol: "tcp", port: this.port, disableIPv6: true, txt: { "device-id": this.deviceId } });
       this.service.on("error", (error) => { this.warning = `节点广播失败：${error.message}`; this.changed(); });
       this.browser = this.bonjour.find({ type: "filebox", protocol: "tcp" });
       this.browser.on("up", (service) => this.discover(service));

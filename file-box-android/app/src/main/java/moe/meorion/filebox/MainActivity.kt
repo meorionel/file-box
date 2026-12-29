@@ -96,7 +96,6 @@ private fun FileBoxScreen(repository: FileRepository, initialPermission: Boolean
     val save = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("*/*")) { uri ->
         val selected = pendingDownload
         pendingDownload = null
-        if (uri == null && selected?.first?.peer != null) selected.second.delete()
         if (uri != null && selected != null) perform("已下载到所选位置") {
             val source = selected.second
             try {
@@ -108,7 +107,7 @@ private fun FileBoxScreen(repository: FileRepository, initialPermission: Boolean
             } catch (e: Exception) {
                 withContext(Dispatchers.IO) { runCatching { android.provider.DocumentsContract.deleteDocument(context.contentResolver, uri) } }
                 throw e
-            } finally { if (selected.first.peer != null) source.delete() }
+            }
         }
     }
 
@@ -136,7 +135,7 @@ private fun FileBoxScreen(repository: FileRepository, initialPermission: Boolean
         }
     }
     fileActions?.let { file ->
-        FileActionsSheet(file.entry, if (file.peer == null) Build.MODEL else deviceLabel(file.peer), busy,
+        FileActionsSheet(file.entry, file.sourceLabel(), busy,
             onDismiss = { fileActions = null }, onOpen = { fileActions = null; openFile(file) },
             onDownload = { fileActions = null; downloadFile(file) },
             onDelete = if (file.peer == null) ({ fileActions = null; pendingDelete = file }) else null)
@@ -144,7 +143,9 @@ private fun FileBoxScreen(repository: FileRepository, initialPermission: Boolean
 
     val ordered = remember(state.files) { state.files.sortedBy { it.sentAt } }
     LaunchedEffect(state.files) {
-        if (previewFile?.first?.key?.let { key -> state.files.none { it.key == key } } == true) previewFile = null
+        previewFile?.first?.let { selected ->
+            if (state.files.none { it.key == selected.key && it.entry == selected.entry }) previewFile = null
+        }
     }
     val status = if (state.running) "${state.peers + 1} 台设备 ${state.files.size} 个文件" else "局域网共享已暂停"
     Box(Modifier.fillMaxSize()) {
@@ -162,16 +163,22 @@ private fun FileBoxScreen(repository: FileRepository, initialPermission: Boolean
             items(ordered.size, key = { ordered[it].key }) { index ->
                 val file = ordered[index]
                 ChatTime(file.sentAt, ordered.getOrNull(index - 1)?.sentAt)
-                ChatFile(file.entry, if (file.peer == null) Build.MODEL else deviceLabel(file.peer), file.peer == null, busy,
+                ChatFile(file.entry, file.sourceLabel(), file.peer == null, busy,
                     onActions = { fileActions = file }) { openFile(file) }
             }
         }
         val currentPreview = previewFile
         SideEffect {
-            actions.preview = currentPreview?.let { (file, source) -> FeedPreview(file.key, file.entry, source, file.peer != null) }
+            actions.preview = currentPreview?.let { (file, source) -> FeedPreview(file.key, file.entry, source, false) }
             actions.closePreview = { previewFile = null }
             actions.downloadPreview = { previewFile?.first?.let(::downloadFile) }
             actions.deletePreview = previewFile?.first?.takeIf { it.peer == null }?.let { file -> { pendingDelete = file } }
         }
     }
+}
+
+private fun SharedFile.sourceLabel(): String {
+    if (peer == null) return Build.MODEL
+    val label = deviceLabel(peerName ?: peer)
+    return if (online) label else "$label · 离线 · ${if (cached) "已缓存" else "未缓存"}"
 }
