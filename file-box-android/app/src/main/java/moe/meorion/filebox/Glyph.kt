@@ -11,6 +11,11 @@ import androidx.compose.ui.graphics.vector.PathParser
 import moe.meorion.filebox.ui.theme.Ink
 
 internal enum class Glyph(data: String) {
+    Back("M15 4l-8 8l8 8"),
+    Globe("M22 12a10 10 0 1 1 -20 0a10 10 0 1 1 20 0 M2 12h20 M12 2c-6 5 -6 15 0 20 M12 2c6 5 6 15 0 20"),
+    Attach("M8 13l7 -7a3 3 0 0 1 4 4l-9 9a5 5 0 0 1 -7 -7l10 -10 M6 15l9 -9"),
+    Camera("M3 7h4l2 -3h6l2 3h4v13H3Z M16 13a4 4 0 1 1 -8 0a4 4 0 1 1 8 0"),
+    Check("M5 12l4 4l10 -10"),
     Wifi("M2 8Q12 -1 22 8 M5.5 12Q12 6 18.5 12 M9 16Q12 13 15 16 M12 19.5v.3"),
     Cloud("M7 19a5 5 0 0 1 -1 -10a7 7 0 0 1 13 1a4.6 4.6 0 0 1 -1 9Z"),
     Upload("M12 20V4 M5.5 10.5L12 4l6.5 6.5"),

@@ -92,7 +92,11 @@ class ServerClientInstrumentedTest {
                 assertEquals("application/octet-stream", headers["content-type"])
                 assertArrayEquals(source.readBytes(), body)
                 respond(socket, fileJson, "201 Created")
-            }) { it.upload(source, "测试.txt", "application/octet-stream", 100_000_000) }
+            }) {
+                val uploaded = it.upload(source, "测试.txt", "application/octet-stream", 100_000_000)
+                assertEquals("测试.txt", uploaded.entry.name)
+                assertEquals("2026-12-22T00:00:00Z", uploaded.uploadedAt)
+            }
         } finally { source.delete() }
     }
 

@@ -1,194 +1,295 @@
 package moe.meorion.filebox
 
+import android.net.Uri
 import android.text.format.Formatter
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
-import kotlinx.coroutines.launch
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.*
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.*
-import androidx.compose.ui.graphics.layer.drawLayer
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import android.os.Build
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.distinctUntilChanged
 import moe.meorion.filebox.ui.theme.*
-import moe.meorion.filebox.ui.theme.Typography
+import java.text.DateFormat
+import java.util.Date
+import java.io.File
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
 
-private fun Modifier.air() = drawBehind {
-    drawRect(Air)
-    fun glow(x: Float, y: Float, color: Color) {
-        drawRect(Brush.radialGradient(listOf(color, color.copy(alpha = 0f)),
-            Offset(size.width * x, size.height * y), size.maxDimension * .66f))
-    }
-    glow(.12f, .04f, Color(0xFFE4ECF4))
-    glow(1f, .6f, Color(0xFFF1EEEA))
-    glow(0f, 1f, Color(0xFFE3F0EA))
-}
+internal typealias SendMessage = (String, List<Uri>, (Boolean, Uri?) -> Unit) -> Unit
 
-private fun Modifier.glass() = shadow(10.dp, CircleShape, spotColor = Ink.copy(alpha = .28f),
-    ambientColor = Ink.copy(alpha = .16f)).background(Color.White.copy(alpha = .76f))
-    .border(1.dp, Color.White.copy(alpha = .84f), CircleShape)
+internal data class FeedPreview(val key: String, val entry: FileEntry, val source: File, val temporary: Boolean)
 
 internal class FeedActions {
-    var busy by mutableStateOf(false)
-    var upload: () -> Unit = {}
-    var uploadText: (String, String) -> Unit = { _, _ -> }
+    val busy: Boolean get() = sendingBusy || preview != null
+    var sendingBusy by mutableStateOf(false)
+    var caption by mutableStateOf("")
+    var notice by mutableStateOf<String?>(null)
+    var error by mutableStateOf<String?>(null)
+    var showSettings by mutableStateOf(false)
+    var preview by mutableStateOf<FeedPreview?>(null)
+    var previewUsesDarkBackground by mutableStateOf(false)
+    var switchPage: () -> Unit = {}
+    var settings: () -> Unit = {}
+    var menu: () -> Unit = {}
+    var send: SendMessage = { _, _, _ -> }
+    var openSettings: (() -> Unit)? = null
+    var closePreview: () -> Unit = {}
+    var downloadPreview: () -> Unit = {}
+    var deletePreview: (() -> Unit)? = null
+    var title by mutableStateOf<String?>(null)
 }
 
-private val labels = listOf("局域网", "远程")
+private val LocalSharedFeed = staticCompositionLocalOf { false }
 
 @Composable
-internal fun FilePager(initialPage: Int = 0, pageContent: @Composable (Int, Boolean, FeedActions) -> Unit) {
-    val pager = rememberPagerState(initialPage) { labels.size }
-    val actions = remember { List(labels.size) { FeedActions() } }
-    val current = actions[pager.settledPage]
-    val motion = remember { TabMotion(pager.currentPage) }
-    val backdrop = rememberGraphicsLayer()
+internal fun FilePager(initialPage: Int = 0,
+    settingsContent: (@Composable (() -> Unit) -> Unit)? = null,
+    servers: List<ServerProfile> = emptyList(), selectedServerId: String? = null,
+    onSelectServer: (ServerProfile) -> Unit = {},
+    pageContent: @Composable (Int, Boolean, FeedActions) -> Unit) {
+    val pager = rememberPagerState(initialPage) { 2 }
+    val actions = remember { List(2) { FeedActions() } }
     val scope = rememberCoroutineScope()
-    var tabNavigation by remember { mutableStateOf(false) }
-    var showUpload by remember { mutableStateOf(false) }
-    Box(Modifier.fillMaxSize().air().safeDrawingPadding()) {
-        HorizontalPager(
-            state = pager,
-            beyondViewportPageCount = 1,
-            userScrollEnabled = !current.busy,
-            modifier = Modifier.fillMaxSize().drawWithContent {
-                backdrop.record { this@drawWithContent.drawContent() }
-                drawLayer(backdrop)
-            },
-        ) { index ->
-            pageContent(index, index == pager.settledPage, actions[index])
-        }
-
-        FloatingTabBar(motion, labels, current.busy || pager.isScrollInProgress, backdrop,
-            onSwitch = { remote ->
-                scope.launch {
-                    tabNavigation = true
-                    try { pager.animateScrollToPage(if (remote) 1 else 0) }
-                    finally { tabNavigation = false }
-                }
-            },
-            onUpload = { showUpload = true },
-            modifier = Modifier.align(Alignment.BottomCenter),
-            pager = pager,
-            tabNavigation = { tabNavigation },
-        )
-    }
-    if (showUpload) {
-        UploadSheet(onDismiss = { showUpload = false },
-            onFile = { showUpload = false; current.upload() },
-            onText = { name, content -> showUpload = false; current.uploadText(name, content) })
-    }
-}
-
-@Composable
-internal fun FileFeed(
-    remote: Boolean, caption: String, busy: Boolean, actions: FeedActions,
-    onUpload: () -> Unit, onSettings: (() -> Unit)? = null,
-    onUploadText: (String, String) -> Unit = { _, _ -> },
-    content: LazyListScope.() -> Unit,
-) {
+    var settings by remember { mutableStateOf(false) }
+    val sidebar = remember(scope) { SidebarState(scope) }
+    val menu = sidebar.isVisible
+    val reveal = sidebar.fraction
+    var composerBounds by remember { mutableStateOf(Rect.Zero) }
+    BackHandler(menu && !settings) { sidebar.settle(false) }
     SideEffect {
-        actions.busy = busy
-        actions.upload = onUpload
-        actions.uploadText = onUploadText
+        actions.forEach { action ->
+            action.settings = { sidebar.settle(false); settings = true }
+            action.menu = { sidebar.settle(true) }
+            action.title = if (action === actions[1]) servers.find { it.id == selectedServerId }?.name else null
+            action.switchPage = { scope.launch { pager.animateScrollToPage(1 - pager.settledPage, animationSpec = tween(300, easing = FastOutSlowInEasing)) } }
+        }
     }
-    LazyColumn(
-        Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(16.dp, 24.dp, 16.dp, 112.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        item {
-            Row(Modifier.fillMaxWidth().padding(start = 4.dp, end = 4.dp, bottom = 8.dp),
-                verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                    Caption(caption)
-                    Text(labels[if (remote) 1 else 0], style = Typography.headlineLarge)
-                }
-                if (onSettings != null) {
-                    Action(Glyph.Settings, "连接设置", true, Modifier.glass(), onSettings)
+    SystemBarAppearance(darkBackground = !settings && !menu && actions[pager.settledPage].previewUsesDarkBackground)
+    Box(Modifier.fillMaxSize().background(Air).testTag("file-pager")
+        .sidebarGestures(sidebar, enabled = !settings && !actions[pager.settledPage].busy,
+            openFromContent = pager.settledPage == 0, excludedBounds = composerBounds)) {
+        if (reveal > 0f) Column(Modifier.fillMaxHeight().fillMaxWidth(.83f).background(Air).testTag("sidebar").safeDrawingPadding().padding(horizontal = 20.dp)) {
+            Spacer(Modifier.height(32.dp))
+            fun navigate(page: Int) { sidebar.settle(false); scope.launch { pager.animateScrollToPage(page) } }
+            SidebarItem("局域网", pager.settledPage == 0, !actions[pager.settledPage].busy) { navigate(0) }
+            Text("远程", Modifier.padding(start = 17.dp, top = 18.dp, bottom = 10.dp), style = MaterialTheme.typography.bodySmall, color = Titanium)
+            if (servers.isEmpty()) SidebarItem("添加服务器", false, !actions[pager.settledPage].busy) { actions[0].settings() }
+            servers.forEach { server ->
+                SidebarItem(server.name, pager.settledPage == 1 && server.id == selectedServerId, !actions[pager.settledPage].busy) {
+                    onSelectServer(server); navigate(1)
                 }
             }
-            if (busy) LinearProgressIndicator(Modifier.fillMaxWidth().padding(bottom = 8.dp))
+            Spacer(Modifier.weight(1f))
+            Row(Modifier.fillMaxWidth().padding(bottom = 24.dp), verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.size(42.dp), Alignment.Center) {
+                    DesignSymbol(DesignIcon.Avatar, Modifier.requiredSize(64.dp))
+                    DesignSymbol(DesignIcon.Device, Modifier.size(24.dp))
+                }
+                Text(Build.MODEL, Modifier.weight(1f).padding(start = 16.dp), style = MaterialTheme.typography.bodyLarge, maxLines = 1)
+                DesignAction(DesignIcon.Settings, "设置", size = 24.dp) { actions[0].settings() }
+            }
         }
-        content()
+        BoxWithConstraints(Modifier.fillMaxSize()) {
+            val offset = maxWidth * .83f * reveal
+            val current = actions[pager.settledPage]
+            Box(Modifier.fillMaxSize().testTag("workspace-pages").offset(x = offset).graphicsLayer {
+                scaleX = 1f - .05f * reveal; scaleY = 1f - .05f * reveal
+                transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0f, .5f)
+                shape = RoundedCornerShape((24f * reveal).dp); clip = reveal > 0f
+            }.then(if (settings || menu) Modifier.clearAndSetSemantics {} else Modifier)) {
+                Column(Modifier.fillMaxSize().background(Color.White).safeDrawingPadding().imePadding()) {
+                    FeedHeader(pager.settledPage == 1, current.caption, current.busy, current,
+                        if (current.showSettings) current.openSettings else null)
+                    if (current.sendingBusy) LinearProgressIndicator(Modifier.fillMaxWidth())
+                    HorizontalPager(state = pager, beyondViewportPageCount = 1,
+                        userScrollEnabled = !settings && !menu && !current.busy,
+                        modifier = Modifier.weight(1f).fillMaxWidth().testTag("feed-pages")) { index ->
+                        CompositionLocalProvider(LocalSharedFeed provides true) {
+                            pageContent(index, !settings && !menu && index == pager.settledPage, actions[index])
+                        }
+                    }
+                    FeedNotices(current.notice, current.error)
+                    Box(Modifier.onGloballyPositioned { composerBounds = it.boundsInRoot() }) {
+                        ChatComposer(current.sendingBusy, !settings && !menu && current.preview == null,
+                            onSend = { text, uris, sent ->
+                                if (!pager.isScrollInProgress) current.send(text, uris, sent)
+                            })
+                    }
+                }
+                val previewBackground = remember(current) { { dark: Boolean -> current.previewUsesDarkBackground = dark } }
+                CompositionLocalProvider(LocalPreviewBackground provides previewBackground) {
+                    PageOverlay(current.preview, key = { it.key }) { preview ->
+                        FilePreviewScreen(preview.entry, preview.source, preview.temporary, current.sendingBusy,
+                            onBack = { current.closePreview() }, onDownload = { current.downloadPreview() },
+                            onDelete = current.deletePreview)
+                    }
+                }
+            }
+            if (menu) Box(Modifier.fillMaxSize().offset(x = offset).graphicsLayer {
+                scaleX = 1f - .05f * reveal; scaleY = 1f - .05f * reveal
+                transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0f, .5f)
+                shape = RoundedCornerShape((24f * reveal).dp); clip = true
+            }.background(Color.White.copy(alpha = .5f * reveal))
+                .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { sidebar.settle(false) }
+                .semantics { contentDescription = "关闭侧边栏" })
+        }
+        PageOverlay(if (settings) "settings" else null, key = { it }) {
+            BackHandler(enabled = settings) { settings = false }
+            settingsContent?.invoke { settings = false }
+        }
     }
+}
+
+@Composable
+internal fun FileFeed(remote: Boolean, caption: String, busy: Boolean, actions: FeedActions,
+    onSend: SendMessage,
+    onSettings: (() -> Unit)? = null, active: Boolean = true, notice: String? = null, error: String? = null,
+    content: LazyListScope.() -> Unit) {
+    val list = rememberLazyListState()
+    val shared = LocalSharedFeed.current
+    SideEffect {
+        actions.sendingBusy = busy
+        actions.caption = caption
+        actions.notice = notice
+        actions.error = error
+        actions.showSettings = onSettings != null
+        actions.openSettings = onSettings
+        actions.send = onSend
+    }
+    LaunchedEffect(list) {
+        snapshotFlow { list.layoutInfo.totalItemsCount to list.layoutInfo.viewportEndOffset }
+            .distinctUntilChanged().collect { (count, _) ->
+                if (count > 0) list.scrollToItem(count - 1)
+            }
+    }
+    @Composable fun History(modifier: Modifier) {
+        LazyColumn(modifier.fillMaxWidth().testTag("chat-history").background(Color.White), state = list,
+            contentPadding = PaddingValues(horizontal = 20.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(20.dp), content = content)
+    }
+    if (shared) {
+        History(Modifier.fillMaxSize())
+    } else {
+        Column(Modifier.fillMaxSize().background(Color.White).safeDrawingPadding().imePadding()) {
+            FeedHeader(remote, caption, busy, actions, onSettings)
+            if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+            History(Modifier.weight(1f))
+            FeedNotices(notice, error)
+            ChatComposer(busy, active, onSend)
+        }
+    }
+}
+
+@Composable
+private fun FeedHeader(remote: Boolean, caption: String, busy: Boolean, actions: FeedActions, onSettings: (() -> Unit)?) {
+    Row(Modifier.fillMaxWidth().testTag("feed-header")
+        .padding(start = 10.dp, end = 20.dp, top = 22.dp, bottom = 18.dp), verticalAlignment = Alignment.CenterVertically) {
+        DesignAction(DesignIcon.Menu, "打开侧边栏", !busy, size = 24.dp, onClick = actions.menu)
+        Column(Modifier.weight(1f)) {
+            Text(if (remote) actions.title ?: "远程" else "局域网", style = MaterialTheme.typography.titleLarge)
+            Text(caption, style = MaterialTheme.typography.bodySmall, color = Color(0xFF6B6B6B),
+                maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        if (onSettings != null) DesignAction(DesignIcon.Settings, "设置", !busy, onClick = onSettings)
+    }
+}
+
+@Composable
+private fun FeedNotices(notice: String?, error: String?) {
+    error?.let { Text(it, Modifier.padding(horizontal = 20.dp, vertical = 4.dp),
+        color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
+    notice?.let { Text(it, Modifier.padding(horizontal = 20.dp, vertical = 4.dp),
+        color = Titanium, style = MaterialTheme.typography.bodySmall) }
 }
 
 @Composable
 internal fun Caption(text: String) {
-    Text(text, style = Typography.bodySmall, color = Titanium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+    Text(text, style = MaterialTheme.typography.bodySmall, color = Titanium,
+        maxLines = 2, overflow = TextOverflow.Ellipsis)
 }
 
 @Composable
-private fun Action(icon: Glyph, label: String, enabled: Boolean, modifier: Modifier = Modifier, click: () -> Unit) {
-    IconButton(onClick = click, enabled = enabled, modifier = modifier.size(44.dp)
-        .semantics { contentDescription = label }) {
-        Symbol(icon, Modifier.size(21.dp), if (enabled) Ink else Titanium.copy(alpha = .45f))
-    }
+internal fun ChatTime(time: Long, previous: Long?) {
+    if (showChatTime(time, previous)) Text(DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(Date(time)),
+        Modifier.fillMaxWidth().padding(vertical = 6.dp), color = Titanium,
+        style = MaterialTheme.typography.bodySmall, textAlign = TextAlign.Center)
 }
 
 @Composable
 internal fun FileTile(entry: FileEntry, large: Boolean = false) {
-    val icon = when {
-        entry.mime.startsWith("image/") -> Glyph.Image
-        entry.mime.startsWith("video/") -> Glyph.Video
-        entry.mime.startsWith("audio/") -> Glyph.Audio
-        entry.name.substringAfterLast('.').lowercase() in listOf("zip","rar","7z","gz","tar") -> Glyph.Box
-        else -> Glyph.File
+    val extension = entry.name.substringAfterLast('.').lowercase()
+    val (icon, background) = when {
+        entry.mime.startsWith("image/") -> DesignIcon.Jpg to Color(0xFFE6F4EE)
+        extension in listOf("zip", "rar", "7z", "gz", "tar") -> DesignIcon.Zip to Color(0xFFFFF1DA)
+        else -> DesignIcon.Pdf to Color(0xFFFCECEF)
     }
-    Box(Modifier.size(if (large) 88.dp else 48.dp)
-        .background(Tile, RoundedCornerShape(if (large) 22.dp else 12.dp)), Alignment.Center) {
-        Symbol(icon, Modifier.size(if (large) 42.dp else 25.dp), stroke = 1.5f)
+    Box(Modifier.size(if (large) 80.dp else 40.dp).background(background, RoundedCornerShape(11.dp)), Alignment.Center) {
+        DesignSymbol(icon, Modifier.size(if (large) 44.dp else 22.dp))
     }
 }
 
 @Composable
-internal fun FileEntry.metadata(source: String) =
-    "${Formatter.formatFileSize(LocalContext.current, size)} · $source"
+internal fun FileEntry.metadata(source: String) = "${Formatter.formatFileSize(LocalContext.current, size)} · $source"
 
 @Composable
-internal fun FileCard(entry: FileEntry, source: String, busy: Boolean,
-    preview: () -> Unit, delete: (() -> Unit)?, download: (() -> Unit)?) {
-    val shape = RoundedCornerShape(26.dp)
-    Row(Modifier.fillMaxWidth().shadow(8.dp, shape, spotColor = Ink.copy(alpha = .15f),
-        ambientColor = Ink.copy(alpha = .09f)).background(Color.White.copy(alpha = .93f))
-        .padding(start = 14.dp, end = 6.dp, top = 14.dp, bottom = 14.dp),
-        verticalAlignment = Alignment.CenterVertically) {
-        Row(Modifier.weight(1f).clickable(enabled = !busy, onClick = preview),
-            verticalAlignment = Alignment.CenterVertically) {
-            FileTile(entry)
-            Column(Modifier.padding(start = 10.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                Text(entry.name, style = Typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Caption(entry.metadata(source))
+internal fun ChatFile(entry: FileEntry, source: String, own: Boolean, busy: Boolean, onActions: (() -> Unit)? = null, preview: () -> Unit) {
+    Column(Modifier.fillMaxWidth(), horizontalAlignment = if (own) Alignment.End else Alignment.Start,
+        verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text(source, style = MaterialTheme.typography.bodySmall, color = Color(0xFF525B68),
+            maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Surface(shape = RoundedCornerShape(topStart = if (own) 16.dp else 5.dp, topEnd = if (own) 5.dp else 16.dp, bottomStart = 16.dp, bottomEnd = 16.dp),
+            border = BorderStroke(1.dp, if (own) Color(0xFFDFE8FA) else Color(0xFFE8EBEF)),
+            color = if (own) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceContainerLow,
+            modifier = Modifier.width(246.dp).heightIn(min = 64.dp)
+                .combinedClickable(enabled = !busy, role = Role.Button, onLongClickLabel = "文件操作", onLongClick = onActions, onClick = preview)
+                .semantics { contentDescription = "预览 ${entry.name}" }) {
+            Row(Modifier.padding(horizontal = 12.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                FileTile(entry)
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(entry.name, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Caption(Formatter.formatFileSize(LocalContext.current, entry.size))
+                }
             }
         }
-        Action(Glyph.Preview, "预览", !busy, click = preview)
-        if (delete != null) Action(Glyph.Trash, "删除", !busy, click = delete)
-        Action(Glyph.Download, "下载", !busy && download != null) { download?.invoke() }
     }
 }
 
 @Composable
 internal fun EmptyFiles(title: String, hint: String) {
-    Column(Modifier.fillMaxWidth().padding(top = 100.dp).padding(horizontal = 20.dp),
-        horizontalAlignment = Alignment.CenterHorizontally) {
-        Box(Modifier.size(76.dp).background(Color.White.copy(alpha = .82f), RoundedCornerShape(24.dp)),
-            Alignment.Center) { Symbol(Glyph.Box, Modifier.size(36.dp), stroke = 1.45f) }
-        Spacer(Modifier.height(18.dp))
-        Text(title, style = Typography.titleLarge)
-        Text(hint, Modifier.padding(top = 7.dp).widthIn(max = 260.dp), style = Typography.bodyMedium,
-            color = Titanium, textAlign = TextAlign.Center)
+    Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 48.dp),
+        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Symbol(Glyph.Attach, Modifier.size(32.dp), Titanium)
+        Text(title, style = MaterialTheme.typography.titleMedium)
+        Text(hint, style = MaterialTheme.typography.bodyMedium, color = Titanium, textAlign = TextAlign.Center)
     }
+}
+
+@Composable
+private fun SidebarItem(label: String, selected: Boolean, enabled: Boolean, onClick: () -> Unit) {
+    Text(label, Modifier.fillMaxWidth().background(if (selected) Color(0x26EBBCBA) else Color.Transparent, RoundedCornerShape(14.dp))
+        .clickable(enabled = enabled, onClick = onClick).padding(horizontal = 17.dp, vertical = 9.dp),
+        color = if (selected) Ember else Ink, style = MaterialTheme.typography.bodyLarge.copy(fontSize = 15.sp))
 }

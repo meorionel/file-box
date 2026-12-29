@@ -33,8 +33,8 @@ internal fun ConfirmDeleteDialog(
             Spacer(Modifier.height(26.dp))
             Text(description, style = Typography.bodyMedium, color = Titanium, textAlign = TextAlign.Center)
             Spacer(Modifier.height(18.dp))
-            Button(onClick = onConfirm, enabled = enabled,
-                colors = ButtonDefaults.buttonColors(containerColor = Ember.copy(alpha = .09f), contentColor = Ember),
+            OutlinedButton(onClick = onConfirm, enabled = enabled,
+                colors = ButtonDefaults.outlinedButtonColors(containerColor = MaterialTheme.colorScheme.surface, contentColor = Ember),
                 modifier = Modifier.fillMaxWidth().heightIn(min = 54.dp)) { Text("确认删除") }
             TextButton(onClick = onDismiss) { Text("取消") }
         }

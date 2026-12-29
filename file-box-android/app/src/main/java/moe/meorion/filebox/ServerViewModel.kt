@@ -19,6 +19,7 @@ internal data class ServerState(
     val realtimeConnected: Boolean = false,
     val busy: Boolean = false,
     val files: List<ServerFile> = emptyList(),
+    val sentFileIds: Set<String> = emptySet(),
     val message: String? = null,
     val maxUploadBytes: Long = 100_000_000,
 )
@@ -27,6 +28,44 @@ internal class ServerViewModel(application: Application) : AndroidViewModel(appl
     private val preferences = application.getSharedPreferences("cloud_server", 0)
     val savedUrl: String get() = preferences.getString("url", "").orEmpty()
     val savedToken: String get() = preferences.getString("token", "").orEmpty()
+    private val profileStore = ServerProfileStore(preferences)
+    private val mutableProfiles = MutableStateFlow(profileStore.load(savedUrl, savedToken))
+    val profiles = mutableProfiles.asStateFlow()
+    private val mutableSelectedProfile = MutableStateFlow(preferences.getString("selected_profile", null)
+        ?: mutableProfiles.value.firstOrNull()?.id)
+    val selectedProfileId = mutableSelectedProfile.asStateFlow()
+
+    fun saveProfile(profile: ServerProfile) {
+        val debug = getApplication<Application>().applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0
+        val parsed = ServerEndpoint.parse(profile.url, profile.token, debug)
+        val valid = profile.copy(name = profile.name.trim(), url = parsed.url, token = parsed.token)
+        require(valid.name.isNotBlank()) { "请输入服务器名称" }
+        mutableProfiles.value = if (mutableProfiles.value.any { it.id == valid.id })
+            mutableProfiles.value.map { if (it.id == valid.id) valid else it }
+        else mutableProfiles.value + valid
+        profileStore.save(mutableProfiles.value)
+        selectProfile(valid)
+    }
+
+    fun selectProfile(profile: ServerProfile) {
+        mutableSelectedProfile.value = profile.id
+        preferences.edit().putString("selected_profile", profile.id).putString("url", profile.url).putString("token", profile.token).apply()
+        connect(profile.url, profile.token)
+    }
+
+    fun removeProfile(profile: ServerProfile) {
+        mutableProfiles.value = mutableProfiles.value.filterNot { it.id == profile.id }
+        profileStore.save(mutableProfiles.value)
+        if (mutableSelectedProfile.value == profile.id) {
+            stopRealtime()
+            client = null
+            endpoint = null
+            mutableSelectedProfile.value = null
+            preferences.edit().remove("url").remove("token").remove("selected_profile").apply()
+            mutableState.value = ServerState()
+        }
+    }
+
     private var client: ServerClient? = null
     private var endpoint: ServerEndpoint? = null
     private var realtime: ServerRealtime? = null
@@ -102,6 +141,10 @@ internal class ServerViewModel(application: Application) : AndroidViewModel(appl
     fun connect(url: String, token: String) = operation {
         val debug = getApplication<Application>().applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0
         val endpoint = ServerEndpoint.parse(url, token.trim(), debug)
+        stopRealtime()
+        client = null
+        this.endpoint = null
+        mutableState.value = ServerState(busy = true)
         val nextClient = ServerClient(endpoint)
         val catalog = withContext(Dispatchers.IO) { nextClient.list() }
         stopRealtime()
@@ -109,6 +152,7 @@ internal class ServerViewModel(application: Application) : AndroidViewModel(appl
         this.endpoint = endpoint
         preferences.edit().putString("url", endpoint.url).putString("token", endpoint.token).apply()
         mutableState.value = ServerState(connected = true, busy = true, files = catalog.files,
+            sentFileIds = preferences.getStringSet("sent:${endpoint.url}", emptySet()).orEmpty().toSet(),
             message = "已连接服务端", maxUploadBytes = catalog.maxUploadBytes)
         startRealtime()
     }
@@ -116,6 +160,14 @@ internal class ServerViewModel(application: Application) : AndroidViewModel(appl
     fun refresh() = operation {
         val catalog = withContext(Dispatchers.IO) { requireNotNull(client).list() }
         mutableState.value = mutableState.value.copy(files = catalog.files, maxUploadBytes = catalog.maxUploadBytes)
+    }
+
+    fun sendMessage(content: String, uris: List<Uri>, onSent: (Boolean, Uri?) -> Unit) = operation {
+        if (content.isNotBlank()) {
+            withTextUpload(getApplication(), "未命名.txt", content) { uploadFile(it) }
+            onSent(true, null)
+        }
+        uris.forEach { uploadFile(it); onSent(false, it) }
     }
 
     fun upload(uri: Uri) = operation { uploadFile(uri) }
@@ -127,7 +179,7 @@ internal class ServerViewModel(application: Application) : AndroidViewModel(appl
     private suspend fun uploadFile(uri: Uri) {
         val currentClient = requireNotNull(client) { "请先连接服务端" }
         val limit = mutableState.value.maxUploadBytes
-        withContext(Dispatchers.IO) {
+        val uploaded = withContext(Dispatchers.IO) {
             val context = getApplication<Application>()
             var name = "文件"
             context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use {
@@ -153,10 +205,18 @@ internal class ServerViewModel(application: Application) : AndroidViewModel(appl
                 currentClient.upload(staging, name, mime, limit)
             } finally { staging.delete() }
         }
-        mutableState.value = mutableState.value.copy(message = "已上传到服务端 R2")
+        mutableState.value = mutableState.value.copy(message = "已发送到远程",
+            sentFileIds = mutableState.value.sentFileIds + uploaded.entry.id,
+            files = listOf(uploaded) + mutableState.value.files.filterNot { it.entry.id == uploaded.entry.id })
+        endpoint?.let { preferences.edit().putStringSet("sent:${it.url}", mutableState.value.sentFileIds).apply() }
         // Retain upload success if a subsequent list request fails.
-        val catalog = withContext(Dispatchers.IO) { currentClient.list() }
-        mutableState.value = mutableState.value.copy(files = catalog.files)
+        try {
+            val catalog = withContext(Dispatchers.IO) { currentClient.list() }
+            mutableState.value = mutableState.value.copy(files = catalog.files)
+        } catch (e: CancellationException) { throw e
+        } catch (_: Exception) {
+            mutableState.value = mutableState.value.copy(message = "已发送，目录刷新失败，请稍后刷新")
+        }
     }
 
     fun delete(file: ServerFile) = operation {

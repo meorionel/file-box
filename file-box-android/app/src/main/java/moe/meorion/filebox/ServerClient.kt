@@ -82,7 +82,7 @@ internal class ServerClient(private val endpoint: ServerEndpoint) {
         return ServerCatalog(files.values.sortedByDescending { it.uploadedAt }, maxUpload)
     }
 
-    fun upload(source: File, name: String, mime: String, maxBytes: Long) {
+    fun upload(source: File, name: String, mime: String, maxBytes: Long): ServerFile {
         require(source.length() <= maxBytes) { "文件超过服务端大小限制" }
         val connection = connection("/api/files?name=${encode(name)}", "POST")
         try {
@@ -91,7 +91,10 @@ internal class ServerClient(private val endpoint: ServerEndpoint) {
             connection.setFixedLengthStreamingMode(source.length())
             connection.outputStream.use { output -> source.inputStream().use { it.copyTo(output) } }
             checked(connection)
-            connection.inputStream.use { entry(JSONObject(readText(it))) }
+            return connection.inputStream.use {
+                val json = JSONObject(readText(it))
+                ServerFile(entry(json), json.getString("uploadedAt"))
+            }
         } finally { connection.disconnect() }
     }
 

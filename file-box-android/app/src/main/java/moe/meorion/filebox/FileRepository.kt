@@ -19,12 +19,13 @@ import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Semaphore
 
-internal data class SharedFile(val entry: FileEntry, val peer: String? = null) {
+internal data class SharedFile(val entry: FileEntry, val peer: String? = null, val sentAt: Long = 0) {
     val key get() = "${peer ?: "local"}/${entry.id}"
 }
 internal data class FileBoxState(
     val files: List<SharedFile> = emptyList(),
     val peers: Int = 0,
+    val devices: List<String> = emptyList(),
     val running: Boolean = false,
     val error: String? = null,
 )
@@ -35,9 +36,10 @@ internal class FileRepository(private val context: Context) {
     private val directory = File(context.filesDir, "shared").apply { mkdirs() }
     private val index = File(directory, "index.json")
     private val local = MutableStateFlow(loadIndex())
-    private val mutableState = MutableStateFlow(FileBoxState(local.value.map { SharedFile(it) }))
+    private val mutableState = MutableStateFlow(FileBoxState(local.value.map { localFile(it) }))
     val state = mutableState.asStateFlow()
     private val peers = ConcurrentHashMap<String, Pair<NsdServiceInfo, List<FileEntry>>>()
+    private val observedTimes = ConcurrentHashMap<String, Long>()
     private val jobs = ConcurrentHashMap<String, Job>()
     private val peerSockets = ConcurrentHashMap<String, Socket>()
     private val sockets = ConcurrentHashMap.newKeySet<Socket>()
@@ -45,18 +47,20 @@ internal class FileRepository(private val context: Context) {
     private val nsd = context.getSystemService(NsdManager::class.java)
     private val resolveLock = Semaphore(1)
     private val notification = Object()
-    private val serviceName = "Filebox-${UUID.randomUUID()}"
+    private val serviceName = "Filebox-${android.os.Build.MODEL.replace(Regex("[^a-zA-Z0-9 _.-]"), "").take(16)}-${UUID.randomUUID()}"
     @Volatile private var running = false
     private var server: ServerSocket? = null
     private var multicast: WifiManager.MulticastLock? = null
     private var discovery: NsdManager.DiscoveryListener? = null
     private var registration: NsdManager.RegistrationListener? = null
 
+    private fun localFile(entry: FileEntry) = SharedFile(entry, sentAt = File(directory, entry.id).lastModified())
+
     private fun publish(error: String? = mutableState.value.error) = synchronized(this) {
         mutableState.value = FileBoxState(
-            local.value.map { SharedFile(it) } + peers.flatMap { (name, peer) ->
-                peer.second.map { SharedFile(it, name) }
-            }, peers.size, running, error,
+            local.value.map { localFile(it) } + peers.flatMap { (name, peer) ->
+                peer.second.map { SharedFile(it, name, observedTimes.getOrPut("$name/${it.id}") { System.currentTimeMillis() }) }
+            }, peers.size, peers.keys.sorted(), running, error,
         )
     }
 

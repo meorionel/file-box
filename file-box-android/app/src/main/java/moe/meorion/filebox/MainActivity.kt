@@ -1,8 +1,6 @@
 package moe.meorion.filebox
 
 import android.app.Application
-import android.content.ActivityNotFoundException
-import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
@@ -12,14 +10,12 @@ import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.lifecycle.ViewModelProvider
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
-import androidx.core.content.FileProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -48,9 +44,11 @@ class MainActivity : ComponentActivity() {
         setContent {
             FileboxTheme {
                 val serverModel = remember { ViewModelProvider(this)[ServerViewModel::class.java] }
-                FilePager { page, active, actions ->
+                val profiles by serverModel.profiles.collectAsStateWithLifecycle()
+                val selectedProfileId by serverModel.selectedProfileId.collectAsStateWithLifecycle()
+                FilePager(servers = profiles, selectedServerId = selectedProfileId, onSelectServer = serverModel::selectProfile, settingsContent = { back -> WorkspaceSettings(serverModel, back) }) { page, active, actions ->
                     if (page == 1) ServerScreen(serverModel, active, actions)
-                    else FileBoxScreen(repository, hasNetworkPermission(), actions) {
+                    else FileBoxScreen(repository, hasNetworkPermission(), active, actions) {
                         permission.launch(localNetworkPermission)
                     }
                 }
@@ -71,12 +69,14 @@ class MainActivity : ComponentActivity() {
 }
 
 @Composable
-private fun FileBoxScreen(repository: FileRepository, initialPermission: Boolean, actions: FeedActions, requestPermission: () -> Unit) {
+private fun FileBoxScreen(repository: FileRepository, initialPermission: Boolean, active: Boolean, actions: FeedActions, requestPermission: () -> Unit) {
     val state by repository.state.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var busy by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf<String?>(null) }
+    var previewFile by remember { mutableStateOf<Pair<SharedFile, File>?>(null) }
+    var fileActions by remember { mutableStateOf<SharedFile?>(null) }
     var pendingDelete by remember { mutableStateOf<SharedFile?>(null) }
     var pendingDownload by remember { mutableStateOf<Pair<SharedFile, File>?>(null) }
 
@@ -93,9 +93,6 @@ private fun FileBoxScreen(repository: FileRepository, initialPermission: Boolean
         }
     }
 
-    val upload = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null) perform("已上传并共享") { repository.upload(uri) }
-    }
     val save = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("*/*")) { uri ->
         val selected = pendingDownload
         pendingDownload = null
@@ -125,44 +122,56 @@ private fun FileBoxScreen(repository: FileRepository, initialPermission: Boolean
         )
     }
 
-    val status = if (state.running) "当前局域网 ${state.peers + 1} 台设备" else "局域网共享已暂停"
-    FileFeed(false, "$status · ${state.files.size} 个文件", busy, actions,
-        onUpload = { upload.launch(arrayOf("*/*")) },
-        onUploadText = { name, content ->
-            perform("已上传并共享") { withTextUpload(context, name, content) { repository.upload(it) } }
-        }) {
-        if (!initialPermission && !state.running) {
-            item { Button(onClick = requestPermission) { Text("允许局域网访问") } }
+    fun openFile(file: SharedFile) {
+        perform {
+            val source = repository.materialize(file)
+            if (previewKind(file.entry) == PreviewKind.External) openExternalFile(context, file.entry, source)
+            else previewFile = file to source
         }
-        state.error?.let { item { Text(it, color = MaterialTheme.colorScheme.error) } }
-        message?.let { item { Caption(it) } }
-        if (state.files.isEmpty()) {
-            item { EmptyFiles("暂无共享文件", "连接同一 Wi-Fi，轻点右下角的箭头上传文件。共享时请保持应用打开。") }
+    }
+    fun downloadFile(file: SharedFile) {
+        if (pendingDownload == null) perform {
+            pendingDownload = file to repository.materialize(file)
+            save.launch(file.entry.name)
         }
-        items(state.files, key = { it.key }) { file ->
-            FileCard(file.entry, if (file.peer == null) Build.MODEL else "局域网设备", busy,
-                preview = {
-                    perform {
-                        val source = repository.materialize(file)
-                        val uri = FileProvider.getUriForFile(context, "${context.packageName}.files", source, file.entry.name)
-                        val intent = Intent(Intent.ACTION_VIEW).apply {
-                            setDataAndType(uri, file.entry.mime)
-                            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                            clipData = android.content.ClipData.newRawUri(file.entry.name, uri)
-                        }
-                        try { context.startActivity(Intent.createChooser(intent, "打开文件"))
-                        } catch (_: ActivityNotFoundException) { error("没有可以打开此文件的应用，请先下载") }
-                    }
-                },
-                delete = if (file.peer == null) ({ pendingDelete = file }) else null,
-                download = if (pendingDownload != null) null else ({
-                    perform {
-                        val source = repository.materialize(file)
-                        pendingDownload = file to source
-                        save.launch(file.entry.name)
-                    }
-                }),
-            )
+    }
+    fileActions?.let { file ->
+        FileActionsSheet(file.entry, if (file.peer == null) Build.MODEL else deviceLabel(file.peer), busy,
+            onDismiss = { fileActions = null }, onOpen = { fileActions = null; openFile(file) },
+            onDownload = { fileActions = null; downloadFile(file) },
+            onDelete = if (file.peer == null) ({ fileActions = null; pendingDelete = file }) else null)
+    }
+
+    val ordered = remember(state.files) { state.files.sortedBy { it.sentAt } }
+    LaunchedEffect(state.files) {
+        if (previewFile?.first?.key?.let { key -> state.files.none { it.key == key } } == true) previewFile = null
+    }
+    val status = if (state.running) "${state.peers + 1} 台设备 ${state.files.size} 个文件" else "局域网共享已暂停"
+    Box(Modifier.fillMaxSize()) {
+        FileFeed(false, status, busy, actions, onSend = { text, uris, onSent ->
+            perform("已发送并共享") {
+                if (text.isNotBlank()) {
+                    withTextUpload(context, "未命名.txt", text) { repository.upload(it) }
+                    onSent(true, null)
+                }
+                uris.forEach { repository.upload(it); onSent(false, it) }
+            }
+        }, active = active, notice = message, error = state.error) {
+            if (!initialPermission && !state.running) item { OutlinedButton(onClick = requestPermission) { Text("允许局域网访问") } }
+            if (ordered.isEmpty()) item { EmptyFiles("发送第一个文件或消息", "连接同一 Wi-Fi，即可在设备间分享。共享时请保持应用打开。") }
+            items(ordered.size, key = { ordered[it].key }) { index ->
+                val file = ordered[index]
+                ChatTime(file.sentAt, ordered.getOrNull(index - 1)?.sentAt)
+                ChatFile(file.entry, if (file.peer == null) Build.MODEL else deviceLabel(file.peer), file.peer == null, busy,
+                    onActions = { fileActions = file }) { openFile(file) }
+            }
+        }
+        val currentPreview = previewFile
+        SideEffect {
+            actions.preview = currentPreview?.let { (file, source) -> FeedPreview(file.key, file.entry, source, file.peer != null) }
+            actions.closePreview = { previewFile = null }
+            actions.downloadPreview = { previewFile?.first?.let(::downloadFile) }
+            actions.deletePreview = previewFile?.first?.takeIf { it.peer == null }?.let { file -> { pendingDelete = file } }
         }
     }
 }
