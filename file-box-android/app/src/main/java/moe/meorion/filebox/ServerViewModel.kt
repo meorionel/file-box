@@ -18,6 +18,7 @@ internal data class ServerState(
     val connected: Boolean = false,
     val realtimeConnected: Boolean = false,
     val busy: Boolean = false,
+    val clearingCache: Boolean = false,
     val files: List<ServerFile> = emptyList(),
     val sentFileIds: Set<String> = emptySet(),
     val message: String? = null,
@@ -77,6 +78,14 @@ internal class ServerViewModel(application: Application) : AndroidViewModel(appl
 
     fun clearMessage(message: String) {
         if (mutableState.value.message == message) mutableState.value = mutableState.value.copy(message = null)
+    }
+
+    fun clearCache(repository: FileRepository) = operation {
+        mutableState.value = mutableState.value.copy(clearingCache = true)
+        try {
+            repository.clearCache()
+            mutableState.value = mutableState.value.copy(message = "缓存已清空")
+        } finally { mutableState.value = mutableState.value.copy(clearingCache = false) }
     }
 
     init {

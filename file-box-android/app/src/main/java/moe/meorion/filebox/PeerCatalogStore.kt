@@ -84,11 +84,24 @@ internal class PeerCatalogStore(private val directory: File) {
         return result
     }
 
-    fun newDownload(peer: String): File {
+    @Synchronized fun newDownload(peer: String): File {
         val folder = folder(peer)
         folder.mkdirs()
         check(folder.isDirectory) { "无法创建文件缓存目录" }
         return File.createTempFile("download-", ".part", folder)
+    }
+
+    @Synchronized fun clearCache() {
+        // Rotate the persisted cache generation first, so interrupted cleanup and old downloads
+        // cannot restore cleared content. File metadata and first-seen times remain intact.
+        val updated = catalogs.mapValues { (_, peer) ->
+            peer.copy(files = peer.files.map { it.copy(cacheId = UUID.randomUUID().toString()) })
+        }
+        persist(updated)
+        catalogs = updated
+        records = updated.mapValues { (_, peer) -> peer.files.associateBy { it.entry.id } }
+        cachedEntries.clear()
+        check(!content.exists() || content.deleteRecursively()) { "部分缓存清理失败，请重试" }
     }
 
     @Synchronized fun commit(peer: String, file: CatalogFile, pending: File): File {

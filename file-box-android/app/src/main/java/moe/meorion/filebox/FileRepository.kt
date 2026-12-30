@@ -98,6 +98,13 @@ internal class FileRepository(private val context: Context) {
         if (mutableState.value.error == message) publish(null)
     }
 
+    suspend fun clearCache() = withContext(Dispatchers.IO) {
+        try {
+            catalogStore.clearCache()
+            clearPreviewCache(context.cacheDir)
+        } finally { publish() }
+    }
+
     private fun loadIndex(): List<FileEntry> = runCatching {
         if (!index.exists()) return emptyList()
         val array = JSONArray(index.readText())

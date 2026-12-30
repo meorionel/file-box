@@ -43,7 +43,7 @@ class MainActivity : ComponentActivity() {
                 val serverModel = remember { ViewModelProvider(this)[ServerViewModel::class.java] }
                 val profiles by serverModel.profiles.collectAsStateWithLifecycle()
                 val selectedProfileId by serverModel.selectedProfileId.collectAsStateWithLifecycle()
-                FilePager(servers = profiles, selectedServerId = selectedProfileId, onSelectServer = serverModel::selectProfile, settingsContent = { back -> WorkspaceSettings(serverModel, back) }) { page, active, actions ->
+                FilePager(servers = profiles, selectedServerId = selectedProfileId, onSelectServer = serverModel::selectProfile, settingsContent = { back -> WorkspaceSettings(serverModel, repository, back) }) { page, active, actions ->
                     if (page == 1) ServerScreen(serverModel, active, actions)
                     else FileBoxScreen(repository, hasNetworkPermission(), active, actions) {
                         permission.launch(localNetworkPermission)
