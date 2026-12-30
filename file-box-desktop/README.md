@@ -209,7 +209,7 @@ release/
 ├── bun-linux-arm64/
 ├── bun-windows-x64/
 ├── installers/
-│   └── FileBox-0.1.0-windows-x64-setup.exe
+│   └── FileBox-0.1.1-windows-x64-setup.exe
 └── build-manifest.json
 ```
 
