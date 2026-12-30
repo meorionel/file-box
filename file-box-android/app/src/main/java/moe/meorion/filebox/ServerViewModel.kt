@@ -74,6 +74,10 @@ internal class ServerViewModel(application: Application) : AndroidViewModel(appl
     private val invalidations = Channel<Unit>(Channel.CONFLATED)
     private val mutableState = MutableStateFlow(ServerState())
     val state = mutableState.asStateFlow()
+
+    fun clearMessage(message: String) {
+        if (mutableState.value.message == message) mutableState.value = mutableState.value.copy(message = null)
+    }
     private var pendingSave: File? = null
 
     init {

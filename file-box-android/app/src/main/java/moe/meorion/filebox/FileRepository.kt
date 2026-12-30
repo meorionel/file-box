@@ -94,6 +94,10 @@ internal class FileRepository(private val context: Context) {
         publish()
     }
 
+    @Synchronized fun clearError(message: String) {
+        if (mutableState.value.error == message) publish(null)
+    }
+
     private fun loadIndex(): List<FileEntry> = runCatching {
         if (!index.exists()) return emptyList()
         val array = JSONArray(index.readText())

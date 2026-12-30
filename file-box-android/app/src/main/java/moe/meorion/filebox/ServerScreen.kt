@@ -66,7 +66,8 @@ internal fun ServerScreen(model: ServerViewModel, active: Boolean, actions: Feed
         FileFeed(true, "$status · ${state.files.size} 个文件", state.busy, actions,
             onSend = { text, uris, onSent ->
                 if (state.connected) model.sendMessage(text, uris, onSent) else actions.settings()
-            }, active = active, notice = state.message?.takeUnless { it == "已连接服务端" }) {
+            }, active = active, notice = state.message?.takeUnless { it == "已连接服务端" },
+            onNoticeConsumed = model::clearMessage) {
             if (ordered.isEmpty() && !state.busy) item {
                 if (state.connected) EmptyFiles("发送第一个文件或消息", "远程文件会在设备间自动同步。")
                 else EmptyFiles("连接远程服务", "打开左上角菜单，在设置中添加服务器。")

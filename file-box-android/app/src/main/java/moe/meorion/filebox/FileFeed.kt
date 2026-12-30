@@ -22,6 +22,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
@@ -36,6 +37,7 @@ import java.io.File
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onSizeChanged
 
 internal typealias SendMessage = (String, List<Uri>, (Boolean, Uri?) -> Unit) -> Unit
 
@@ -45,8 +47,7 @@ internal class FeedActions {
     val busy: Boolean get() = sendingBusy || preview != null
     var sendingBusy by mutableStateOf(false)
     var caption by mutableStateOf("")
-    var notice by mutableStateOf<String?>(null)
-    var error by mutableStateOf<String?>(null)
+    val snackbar = SnackbarHostState()
     var showSettings by mutableStateOf(false)
     var preview by mutableStateOf<FeedPreview?>(null)
     var previewUsesDarkBackground by mutableStateOf(false)
@@ -130,7 +131,6 @@ internal fun FilePager(initialPage: Int = 0,
                             pageContent(index, !settings && !menu && index == pager.settledPage, actions[index])
                         }
                     }
-                    FeedNotices(current.notice, current.error)
                     Box(Modifier.onGloballyPositioned { composerBounds = it.boundsInRoot() }) {
                         ChatComposer(current.sendingBusy, !settings && !menu && current.preview == null,
                             onSend = { text, uris, sent ->
@@ -159,6 +159,12 @@ internal fun FilePager(initialPage: Int = 0,
             BackHandler(enabled = settings) { settings = false }
             settingsContent?.invoke { settings = false }
         }
+        if (!settings && !menu) {
+            val current = actions[pager.settledPage]
+            val bottom = if (current.preview == null) with(LocalDensity.current) { composerBounds.height.toDp() } else 0.dp
+            FeedSnackbarHost(current.snackbar, Modifier.align(Alignment.BottomCenter)
+                .safeDrawingPadding().imePadding().padding(bottom = bottom))
+        }
     }
 }
 
@@ -166,18 +172,35 @@ internal fun FilePager(initialPage: Int = 0,
 internal fun FileFeed(remote: Boolean, caption: String, busy: Boolean, actions: FeedActions,
     onSend: SendMessage,
     onSettings: (() -> Unit)? = null, active: Boolean = true, notice: String? = null, error: String? = null,
+    onNoticeConsumed: (String) -> Unit = {}, onErrorConsumed: (String) -> Unit = {},
     content: LazyListScope.() -> Unit) {
     val list = rememberLazyListState()
     val shared = LocalSharedFeed.current
     SideEffect {
         actions.sendingBusy = busy
         actions.caption = caption
-        actions.notice = notice
-        actions.error = error
         actions.showSettings = onSettings != null
         actions.openSettings = onSettings
         actions.send = onSend
     }
+    val consumeNotice by rememberUpdatedState(onNoticeConsumed)
+    val consumeError by rememberUpdatedState(onErrorConsumed)
+    val isActive by rememberUpdatedState(active)
+    LaunchedEffect(error) {
+        if (error != null && isActive) {
+            actions.snackbar.currentSnackbarData?.dismiss()
+            actions.snackbar.showSnackbar(error, withDismissAction = true, duration = SnackbarDuration.Long)
+            consumeError(error)
+        }
+    }
+    LaunchedEffect(notice) {
+        if (notice != null && isActive) {
+            actions.snackbar.currentSnackbarData?.dismiss()
+            actions.snackbar.showSnackbar(notice, withDismissAction = true, duration = SnackbarDuration.Short)
+            consumeNotice(notice)
+        }
+    }
+    LaunchedEffect(active) { if (!active) actions.snackbar.currentSnackbarData?.dismiss() }
     LaunchedEffect(list) {
         snapshotFlow { list.layoutInfo.totalItemsCount to list.layoutInfo.viewportEndOffset }
             .distinctUntilChanged().collect { (count, _) ->
@@ -192,12 +215,16 @@ internal fun FileFeed(remote: Boolean, caption: String, busy: Boolean, actions: 
     if (shared) {
         History(Modifier.fillMaxSize())
     } else {
-        Column(Modifier.fillMaxSize().background(Color.White).safeDrawingPadding().imePadding()) {
-            FeedHeader(remote, caption, busy, actions, onSettings)
-            if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
-            History(Modifier.weight(1f))
-            FeedNotices(notice, error)
-            ChatComposer(busy, active, onSend)
+        var composerHeight by remember { mutableIntStateOf(0) }
+        Box(Modifier.fillMaxSize().background(Color.White).safeDrawingPadding().imePadding()) {
+            Column(Modifier.fillMaxSize()) {
+                FeedHeader(remote, caption, busy, actions, onSettings)
+                if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+                History(Modifier.weight(1f))
+                Box(Modifier.onSizeChanged { composerHeight = it.height }) { ChatComposer(busy, active, onSend) }
+            }
+            FeedSnackbarHost(actions.snackbar, Modifier.align(Alignment.BottomCenter)
+                .padding(bottom = with(LocalDensity.current) { composerHeight.toDp() }))
         }
     }
 }
@@ -217,11 +244,10 @@ private fun FeedHeader(remote: Boolean, caption: String, busy: Boolean, actions:
 }
 
 @Composable
-private fun FeedNotices(notice: String?, error: String?) {
-    error?.let { Text(it, Modifier.padding(horizontal = 20.dp, vertical = 4.dp),
-        color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
-    notice?.let { Text(it, Modifier.padding(horizontal = 20.dp, vertical = 4.dp),
-        color = Titanium, style = MaterialTheme.typography.bodySmall) }
+private fun FeedSnackbarHost(state: SnackbarHostState, modifier: Modifier = Modifier) {
+    SnackbarHost(state, modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp).testTag("feed-snackbar")) {
+        Snackbar(it, shape = RoundedCornerShape(16.dp))
+    }
 }
 
 @Composable

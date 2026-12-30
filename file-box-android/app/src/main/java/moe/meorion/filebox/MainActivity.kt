@@ -157,7 +157,8 @@ private fun FileBoxScreen(repository: FileRepository, initialPermission: Boolean
                 }
                 uris.forEach { repository.upload(it); onSent(false, it) }
             }
-        }, active = active, notice = message, error = state.error) {
+        }, active = active, notice = message, error = state.error,
+            onNoticeConsumed = { if (message == it) message = null }, onErrorConsumed = repository::clearError) {
             if (!initialPermission && !state.running) item { OutlinedButton(onClick = requestPermission) { Text("允许局域网访问") } }
             if (ordered.isEmpty()) item { EmptyFiles("发送第一个文件或消息", "连接同一 Wi-Fi，即可在设备间分享。共享时请保持应用打开。") }
             items(ordered.size, key = { ordered[it].key }) { index ->
