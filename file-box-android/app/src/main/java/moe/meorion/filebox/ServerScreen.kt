@@ -1,8 +1,6 @@
 package moe.meorion.filebox
 
 import android.os.Build
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -23,7 +21,7 @@ internal fun ServerScreen(model: ServerViewModel, active: Boolean, actions: Feed
     var fileActions by remember { mutableStateOf<ServerFile?>(null) }
     var pendingDelete by remember { mutableStateOf<ServerFile?>(null) }
     var previewFile by remember { mutableStateOf<Pair<ServerFile, File>?>(null) }
-    val save = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("*/*"), model::save)
+    val downloadAction = rememberDownloadAction(actions)
 
     LaunchedEffect(model, active) {
         if (active && !state.connected && !state.busy && model.savedUrl.isNotBlank()) model.connect(model.savedUrl, model.savedToken)
@@ -52,7 +50,7 @@ internal fun ServerScreen(model: ServerViewModel, active: Boolean, actions: Feed
     fileActions?.let { file ->
         FileActionsSheet(file.entry, "远程", state.busy,
             onDismiss = { fileActions = null }, onOpen = { fileActions = null; openFile(file) },
-            onDownload = { fileActions = null; model.prepareSave(file) { save.launch(it) } },
+            onDownload = { fileActions = null; downloadAction { model.downloadToDownloads(file) } },
             onDelete = { fileActions = null; pendingDelete = file })
     }
     val status = when {
@@ -84,7 +82,7 @@ internal fun ServerScreen(model: ServerViewModel, active: Boolean, actions: Feed
         SideEffect {
             actions.preview = currentPreview?.let { (file, source) -> FeedPreview(file.entry.id, file.entry, source, true) }
             actions.closePreview = { previewFile = null }
-            actions.downloadPreview = { previewFile?.first?.let { file -> model.prepareSave(file) { save.launch(it) } } }
+            actions.downloadPreview = { previewFile?.first?.let { file -> downloadAction { model.downloadToDownloads(file) } } }
             actions.deletePreview = previewFile?.first?.let { file -> { pendingDelete = file } }
         }
     }

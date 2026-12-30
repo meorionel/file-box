@@ -78,7 +78,6 @@ internal class ServerViewModel(application: Application) : AndroidViewModel(appl
     fun clearMessage(message: String) {
         if (mutableState.value.message == message) mutableState.value = mutableState.value.copy(message = null)
     }
-    private var pendingSave: File? = null
 
     init {
         viewModelScope.launch {
@@ -232,7 +231,7 @@ internal class ServerViewModel(application: Application) : AndroidViewModel(appl
         )
     }
 
-    private suspend fun download(file: ServerFile): File = withContext(Dispatchers.IO) {
+    private suspend fun fetchFile(file: ServerFile): File = withContext(Dispatchers.IO) {
         val folder = File(getApplication<Application>().cacheDir, "previews").apply { mkdirs() }
         val temporary = File.createTempFile("server-", ".download", folder)
         try { requireNotNull(client).download(file, temporary); temporary
@@ -240,39 +239,18 @@ internal class ServerViewModel(application: Application) : AndroidViewModel(appl
     }
 
     fun preview(file: ServerFile, open: (File) -> Unit) = operation {
-        val source = download(file)
+        val source = fetchFile(file)
         try { open(source)
         } catch (e: Exception) { source.delete(); throw e }
     }
 
-    fun prepareSave(file: ServerFile, choose: (String) -> Unit) = operation {
-        check(pendingSave == null) { "请先完成当前保存操作" }
-        pendingSave = download(file)
-        try { choose(file.entry.name)
-        } catch (e: Exception) { pendingSave?.delete(); pendingSave = null; throw e }
+    fun downloadToDownloads(file: ServerFile) = operation {
+        val source = fetchFile(file)
+        try {
+            saveToDownloads(getApplication(), file.entry, source)
+            mutableState.value = mutableState.value.copy(message = DOWNLOAD_SUCCESS)
+        } finally { source.delete() }
     }
 
-    fun save(uri: Uri?) {
-        val source = pendingSave ?: return
-        pendingSave = null
-        if (uri == null) { source.delete(); return }
-        operation {
-            try {
-                withContext(Dispatchers.IO) {
-                    val resolver = getApplication<Application>().contentResolver
-                    try {
-                        resolver.openOutputStream(uri, "w")?.use { output ->
-                            source.inputStream().use { it.copyTo(output) }
-                        } ?: error("无法写入所选位置")
-                    } catch (e: Exception) {
-                        runCatching { android.provider.DocumentsContract.deleteDocument(resolver, uri) }
-                        throw e
-                    }
-                }
-                mutableState.value = mutableState.value.copy(message = "文件已保存")
-            } finally { source.delete() }
-        }
-    }
-
-    override fun onCleared() { stopRealtime(); invalidations.close(); pendingSave?.delete() }
+    override fun onCleared() { stopRealtime(); invalidations.close() }
 }

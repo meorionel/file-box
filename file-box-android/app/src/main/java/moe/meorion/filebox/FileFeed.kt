@@ -123,13 +123,16 @@ internal fun FilePager(initialPage: Int = 0,
                 Column(Modifier.fillMaxSize().background(Color.White).safeDrawingPadding().imePadding()) {
                     FeedHeader(pager.settledPage == 1, current.caption, current.busy, current,
                         if (current.showSettings) current.openSettings else null)
-                    if (current.sendingBusy) LinearProgressIndicator(Modifier.fillMaxWidth())
-                    HorizontalPager(state = pager, beyondViewportPageCount = 1,
-                        userScrollEnabled = !settings && !menu && !current.busy,
-                        modifier = Modifier.weight(1f).fillMaxWidth().testTag("feed-pages")) { index ->
-                        CompositionLocalProvider(LocalSharedFeed provides true) {
-                            pageContent(index, !settings && !menu && index == pager.settledPage, actions[index])
+                    Box(Modifier.weight(1f).fillMaxWidth()) {
+                        HorizontalPager(state = pager, beyondViewportPageCount = 1,
+                            userScrollEnabled = !settings && !menu && !current.busy,
+                            modifier = Modifier.fillMaxSize().testTag("feed-pages")) { index ->
+                            CompositionLocalProvider(LocalSharedFeed provides true) {
+                                pageContent(index, !settings && !menu && index == pager.settledPage, actions[index])
+                            }
                         }
+                        if (current.sendingBusy) LinearProgressIndicator(Modifier.fillMaxWidth()
+                            .align(Alignment.TopCenter).testTag("feed-progress"))
                     }
                     Box(Modifier.onGloballyPositioned { composerBounds = it.boundsInRoot() }) {
                         ChatComposer(current.sendingBusy, !settings && !menu && current.preview == null,
@@ -202,9 +205,19 @@ internal fun FileFeed(remote: Boolean, caption: String, busy: Boolean, actions: 
     }
     LaunchedEffect(active) { if (!active) actions.snackbar.currentSnackbarData?.dismiss() }
     LaunchedEffect(list) {
-        snapshotFlow { list.layoutInfo.totalItemsCount to list.layoutInfo.viewportEndOffset }
-            .distinctUntilChanged().collect { (count, _) ->
-                if (count > 0) list.scrollToItem(count - 1)
+        var previousCount = -1
+        var previousViewport = -1
+        var wasAtBottom = true
+        snapshotFlow { Triple(list.layoutInfo.totalItemsCount, list.layoutInfo.viewportEndOffset, !list.canScrollForward) }
+            .distinctUntilChanged().collect { (count, viewport, atBottom) ->
+                val itemsChanged = count != previousCount
+                val followResize = viewport != previousViewport && wasAtBottom
+                previousCount = count
+                previousViewport = viewport
+                wasAtBottom = atBottom
+                // Loading indicators and the keyboard resize the viewport. Follow those changes
+                // only when the reader was already at the bottom, preserving older file positions.
+                if (count > 0 && (itemsChanged || followResize)) list.scrollToItem(count - 1)
             }
     }
     @Composable fun History(modifier: Modifier) {
@@ -219,8 +232,11 @@ internal fun FileFeed(remote: Boolean, caption: String, busy: Boolean, actions: 
         Box(Modifier.fillMaxSize().background(Color.White).safeDrawingPadding().imePadding()) {
             Column(Modifier.fillMaxSize()) {
                 FeedHeader(remote, caption, busy, actions, onSettings)
-                if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
-                History(Modifier.weight(1f))
+                Box(Modifier.weight(1f).fillMaxWidth()) {
+                    History(Modifier.fillMaxSize())
+                    if (busy) LinearProgressIndicator(Modifier.fillMaxWidth()
+                        .align(Alignment.TopCenter).testTag("feed-progress"))
+                }
                 Box(Modifier.onSizeChanged { composerHeight = it.height }) { ChatComposer(busy, active, onSend) }
             }
             FeedSnackbarHost(actions.snackbar, Modifier.align(Alignment.BottomCenter)

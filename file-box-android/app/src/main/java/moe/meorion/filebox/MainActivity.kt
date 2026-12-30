@@ -5,7 +5,6 @@ import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
-import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.enableEdgeToEdge
@@ -17,9 +16,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import moe.meorion.filebox.ui.theme.FileboxTheme
 import java.io.File
 
@@ -78,7 +75,7 @@ private fun FileBoxScreen(repository: FileRepository, initialPermission: Boolean
     var previewFile by remember { mutableStateOf<Pair<SharedFile, File>?>(null) }
     var fileActions by remember { mutableStateOf<SharedFile?>(null) }
     var pendingDelete by remember { mutableStateOf<SharedFile?>(null) }
-    var pendingDownload by remember { mutableStateOf<Pair<SharedFile, File>?>(null) }
+    val downloadAction = rememberDownloadAction(actions)
 
     fun perform(success: String? = null, action: suspend () -> Unit) {
         scope.launch {
@@ -90,24 +87,6 @@ private fun FileBoxScreen(repository: FileRepository, initialPermission: Boolean
             } catch (e: kotlinx.coroutines.CancellationException) { throw e
             } catch (e: Exception) { message = e.message ?: "操作失败"
             } finally { busy = false }
-        }
-    }
-
-    val save = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("*/*")) { uri ->
-        val selected = pendingDownload
-        pendingDownload = null
-        if (uri != null && selected != null) perform("已下载到所选位置") {
-            val source = selected.second
-            try {
-                withContext(Dispatchers.IO) {
-                    context.contentResolver.openOutputStream(uri, "w")?.use { output ->
-                        source.inputStream().use { it.copyTo(output) }
-                    } ?: error("无法写入所选位置")
-                }
-            } catch (e: Exception) {
-                withContext(Dispatchers.IO) { runCatching { android.provider.DocumentsContract.deleteDocument(context.contentResolver, uri) } }
-                throw e
-            }
         }
     }
 
@@ -129,9 +108,8 @@ private fun FileBoxScreen(repository: FileRepository, initialPermission: Boolean
         }
     }
     fun downloadFile(file: SharedFile) {
-        if (pendingDownload == null) perform {
-            pendingDownload = file to repository.materialize(file)
-            save.launch(file.entry.name)
+        downloadAction {
+            perform(DOWNLOAD_SUCCESS) { saveToDownloads(context, file.entry, repository.materialize(file)) }
         }
     }
     fileActions?.let { file ->
