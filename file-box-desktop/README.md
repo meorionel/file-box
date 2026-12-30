@@ -191,7 +191,7 @@ bun run test:linux:compiled  # 先打包 Linux，验证独立程序的托盘、�
 
 ## 一次构建三个平台与 Windows 安装包
 
-在本目录安装依赖，并准备 NSIS 3（`makensis` 可在 PATH 找到）：
+在本目录安装依赖，并准备 NSIS 3（`makensis` 可在 PATH 找到）。Linux/macOS 还需要 `zip` 命令；Windows 使用系统 PowerShell 压缩：
 
 ```sh
 bun install
@@ -199,21 +199,19 @@ bun run build:all
 # 也可直接运行：bun run build-all.ts
 ```
 
-脚本 `build-all.ts` 放在 Desktop 根目录。先检查 NSIS，再构建一次前端并依次编译以下目标，最后调用 `installer/windows.nsi`：
+脚本 `build-all.ts` 放在 Desktop 根目录。先检查打包工具，再构建一次前端，依次编译各平台，将 macOS/Linux 打成 ZIP，最后调用 `installer/windows.nsi` 生成 Windows 安装包：
 
 ```text
 release/
-├── bun-darwin-arm64/       # macOS Apple Silicon
-├── bun-darwin-x64/         # macOS Intel
-├── bun-linux-x64/
-├── bun-linux-arm64/
-├── bun-windows-x64/
-├── installers/
-│   └── FileBox-0.1.1-windows-x64-setup.exe
+├── FileBox-0.1.1-darwin-arm64.zip
+├── FileBox-0.1.1-darwin-x64.zip
+├── FileBox-0.1.1-linux-x64.zip
+├── FileBox-0.1.1-linux-arm64.zip
+├── FileBox-0.1.1-windows-x64-setup.exe
 └── build-manifest.json
 ```
 
-每个平台目录都包含程序、client/ 和 assets/，需整目录分发。Windows 用户可直接使用 setup.exe 安装包。其默认安装位置为 `%LOCALAPPDATA%/Programs/FileBox`，提供开始菜单快捷方式、可选桌面快捷方式和卸载入口；开机自启仍由托盘菜单控制。升级和卸载前先退出托盘程序，卸载保留 `%LOCALAPPDATA%/FileBox` 数据。
+ZIP 内包含平台目录及完整的程序、client/ 和 assets/，解压后需保留完整目录。Windows 直接分发 setup.exe，不再额外生成 ZIP。中间文件放在 `release/.build/`，全部构建成功后自动清理；失败时保留以便排查。构建清单记录 ZIP 和 EXE 路径。旧版本构建产物不会自动删除。Windows 默认安装位置为 `%LOCALAPPDATA%/Programs/FileBox`，提供开始菜单快捷方式、可选桌面快捷方式和卸载入口；开机自启仍由托盘菜单控制。升级和卸载前先退出托盘程序，卸载保留 `%LOCALAPPDATA%/FileBox` 数据。
 
 NSIS 不在 PATH 时可通过环境变量 `MAKENSIS` 指定其可执行文件。Windows 上也会尝试查找 Program Files 中的标准 NSIS 安装位置：
 

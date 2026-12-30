@@ -2,10 +2,10 @@ import { mkdir, cp } from "node:fs/promises";
 import path from "node:path";
 import { applyWindowsIcon, prepareIcons } from "./icons";
 import { buildFrontend } from "./build";
-export async function packageTarget(target: string, preparedIcon?: string) {
+export async function packageTarget(target: string, preparedIcon?: string, outputRoot = "release") {
  if (!/^bun-(linux|darwin|windows)-(x64|arm64)$/.test(target)) throw new Error("不支持的打包目标: " + target);
  const windows = target.startsWith("bun-windows-");
- const directory = path.resolve("release", target);
+ const directory = path.resolve(outputRoot, target);
  await mkdir(directory, { recursive: true });
  const icon = preparedIcon ?? await prepareIcons();
  const executable = path.join(directory, windows ? "filebox.exe" : "filebox");
